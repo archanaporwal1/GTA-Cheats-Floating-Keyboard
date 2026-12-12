@@ -1,0 +1,6 @@
+{
+  "name": "GTA Cheats-YV",
+  "description": "Offline floating cheat keyboard and single-tap macro pad for classic GTA mobile titles.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

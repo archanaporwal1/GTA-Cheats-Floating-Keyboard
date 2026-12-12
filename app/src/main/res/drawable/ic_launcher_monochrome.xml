@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Transparent-background monochrome silhouette for Android 13+ themed icons -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M34,32 L74,32 C77.3,32 80,34.7 80,38 L80,58 C80,70 67,78 54,82 C41,78 28,70 28,58 L28,38 C28,34.7 30.7,32 34,32 Z M34,37 L34,58 C34,66.8 43.5,73.1 54,76.6 C64.5,73.1 74,66.8 74,58 L74,37 Z" />
+    <!-- YV Watermark -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M41,45 L46.5,54 L46.5,63 L50.5,63 L50.5,54 L56,45 L51.8,45 L48.5,50.8 L45.2,45 Z M56,45 L61.5,63 L65.5,63 L71,45 L66.8,45 L63.5,57 L60.2,45 Z" />
+</vector>

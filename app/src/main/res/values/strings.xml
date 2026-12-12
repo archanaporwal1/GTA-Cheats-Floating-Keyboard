@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">GTA Cheats-YV</string>
+    <string name="app_store_title">GTA Cheats Floating Keyboard</string>
+    <string name="ime_name">GTA Cheats-YV Keyboard</string>
+    <string name="support_email">yourview.in@gmail.com</string>
+    <string name="notification_channel_name">Floating Cheat Overlay</string>
+    <string name="notification_channel_desc">Keeps the floating cheat bubble accessible while playing classic GTA games.</string>
+    <string name="overlay_fgs_title">GTA Cheats-YV Overlay Active</string>
+    <string name="overlay_fgs_subtitle">Tap Show/Hide to toggle bubble during gameplay</string>
+</resources>
