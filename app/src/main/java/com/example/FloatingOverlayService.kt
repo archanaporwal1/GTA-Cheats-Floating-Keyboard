@@ -33,6 +33,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import kotlinx.coroutines.CoroutineScope
@@ -800,6 +801,10 @@ class FloatingOverlayService : Service() {
           actionPill.text = "IME!"
           actionPill.setTextColor(Color.parseColor("#FFB300"))
           updateDrawerImeStatus()
+          val msg =
+            ImeBridge.lastDispatchResult.value?.message
+              ?: "Select GTA Cheats-YV Keyboard via 'IME' button"
+          Toast.makeText(this@FloatingOverlayService, msg, Toast.LENGTH_SHORT).show()
         }
 
         delay(220L)
@@ -840,19 +845,17 @@ class FloatingOverlayService : Service() {
     }
 
   private fun createNotificationChannel() {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-      val channel =
-        NotificationChannel(
-          CHANNEL_ID,
-          getString(R.string.notification_channel_name),
-          NotificationManager.IMPORTANCE_LOW,
-        ).apply {
-          description = getString(R.string.notification_channel_desc)
-          setShowBadge(false)
-        }
-      val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-      nm.createNotificationChannel(channel)
-    }
+    val channel =
+      NotificationChannel(
+        CHANNEL_ID,
+        getString(R.string.notification_channel_name),
+        NotificationManager.IMPORTANCE_LOW,
+      ).apply {
+        description = getString(R.string.notification_channel_desc)
+        setShowBadge(false)
+      }
+    val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+    nm.createNotificationChannel(channel)
   }
 
   private fun buildNotification(): Notification {

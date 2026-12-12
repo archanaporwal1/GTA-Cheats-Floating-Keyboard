@@ -80,6 +80,7 @@ fun HelpScreen(
         title = "Troubleshooting Cheat Injection",
         body =
           "• Cheats not registering in-game? Verify Step 2 shows 'Active' so GTA Cheats-YV Keyboard is selected instead of Gboard.\n" +
+            "• Playing GTA Definitive Edition or newer Android builds? Open Pause -> Options -> Accessibility -> Enter Cheat Code, tap the input box, then tap any cheat in the floating bubble.\n" +
             "• Characters missing on older devices? Increase Keystroke Speed slider to 24ms–32ms so the game engine reads every key.\n" +
             "• Need to type normally again? Tap 'Restore Normal Keyboard' on Setup or tap 'Switch Keyboard' right on the mini QWERTY bar.",
       ) {
