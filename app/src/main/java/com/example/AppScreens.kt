@@ -208,7 +208,7 @@ fun WelcomeSplashScreen(onContinue: () -> Unit) {
         )
         Text(
           text =
-            "Supports GTA III, Vice City, San Andreas & Custom Macros on Android 8.0 to 16+ — 100% offline with zero root or game file edits.",
+            "Supports all 6 GTA classics (III, Vice City, San Andreas, LCS, VCS, Chinatown Wars), GTA V Cloud & Custom Macros on Android 8.0 to 16+ — 100% offline with zero root.",
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           textAlign = TextAlign.Center,
@@ -656,12 +656,12 @@ fun DashboardScreen(
           ) {
             Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
               Text(
-                text = "Auto-Minimize Drawer After Cheat Tap",
+                text = "Auto-Close Cheat Drawer After Tap",
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.SemiBold,
               )
               Text(
-                text = "Collapses back to the 48dp bubble right after sending a cheat.",
+                text = "Automatically shrinks back to the floating bubble right after tapping a cheat (turn off to tap multiple cheats at once).",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
@@ -782,27 +782,45 @@ fun CheatsAndMacrosScreen(
 ) {
   var showCreateDialog by remember { mutableStateOf(false) }
   var searchQuery by remember { mutableStateOf("") }
+  var selectedVariation by remember(selectedGame) { mutableStateOf("All") }
+
+  val baseCheats =
+    remember(selectedGame, customCheats) {
+      when (selectedGame) {
+        GameTitle.GTA_III -> CheatRepository.gta3Cheats
+        GameTitle.VICE_CITY -> CheatRepository.viceCityCheats
+        GameTitle.SAN_ANDREAS -> CheatRepository.sanAndreasCheats
+        GameTitle.LIBERTY_CITY_STORIES -> CheatRepository.lcsCheats
+        GameTitle.VICE_CITY_STORIES -> CheatRepository.vcsCheats
+        GameTitle.CHINATOWN_WARS -> CheatRepository.chinatownWarsCheats
+        GameTitle.GTA_V -> CheatRepository.gtaVCheats
+        GameTitle.CUSTOM -> customCheats
+      }
+    }
+
+  val availableVariations =
+    remember(baseCheats) {
+      val distinct = baseCheats.map { it.variation }.distinct()
+      if (distinct.size > 1) listOf("All") + distinct else emptyList()
+    }
 
   val cheats =
-    remember(selectedGame, selectedCategory, customCheats, searchQuery) {
-      val base =
-        when (selectedGame) {
-          GameTitle.GTA_III -> CheatRepository.gta3Cheats
-          GameTitle.VICE_CITY -> CheatRepository.viceCityCheats
-          GameTitle.SAN_ANDREAS -> CheatRepository.sanAndreasCheats
-          GameTitle.CUSTOM -> customCheats
-        }
+    remember(baseCheats, selectedCategory, selectedVariation, searchQuery) {
       val byCategory =
-        if (selectedCategory == CheatCategory.ALL) base
-        else base.filter { it.category == selectedCategory }
+        if (selectedCategory == CheatCategory.ALL) baseCheats
+        else baseCheats.filter { it.category == selectedCategory }
+      val byVariation =
+        if (selectedVariation == "All" || availableVariations.isEmpty()) byCategory
+        else byCategory.filter { it.variation == selectedVariation }
       val query = searchQuery.trim().lowercase()
       if (query.isEmpty()) {
-        byCategory
+        byVariation
       } else {
-        byCategory.filter {
+        byVariation.filter {
           it.label.lowercase().contains(query) ||
             it.description.lowercase().contains(query) ||
-            it.code.lowercase().contains(query)
+            it.code.lowercase().contains(query) ||
+            it.variation.lowercase().contains(query)
         }
       }
     }
@@ -823,7 +841,7 @@ fun CheatsAndMacrosScreen(
         Column(modifier = Modifier.weight(1f)) {
           Text("Cheat Vault & Macros (${cheats.size})", style = MaterialTheme.typography.titleLarge)
           Text(
-            text = "Verified codes • Tap any card to test or add custom LCS/combo macros",
+            text = "All 6 GTA games, GTA V & code variations • Tap any card to test",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
@@ -841,7 +859,7 @@ fun CheatsAndMacrosScreen(
       OutlinedTextField(
         value = searchQuery,
         onValueChange = { searchQuery = it },
-        placeholder = { Text("Search cheat name or code (e.g., Tank, HESOYAM)...") },
+        placeholder = { Text("Search cheat, code, or variation (e.g., Tank, Short Hash)...") },
         singleLine = true,
         trailingIcon = {
           if (searchQuery.isNotEmpty()) {
@@ -885,6 +903,25 @@ fun CheatsAndMacrosScreen(
           )
         }
       }
+
+      // Code Variation Row (shown when the selected game has multiple code versions)
+      if (availableVariations.isNotEmpty()) {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          items(availableVariations) { variation ->
+            FilterChip(
+              selected = variation == selectedVariation,
+              onClick = { selectedVariation = variation },
+              label = { Text(if (variation == "All") "All Versions" else variation) },
+              colors =
+                FilterChipDefaults.filterChipColors(
+                  selectedContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                  selectedLabelColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                ),
+              modifier = Modifier.testTag("variation_chip_${variation.lowercase().replace(" ", "_")}"),
+            )
+          }
+        }
+      }
     }
 
     LazyColumn(
@@ -914,7 +951,7 @@ fun CheatsAndMacrosScreen(
                 style = MaterialTheme.typography.titleSmall,
               )
               Text(
-                text = "Tap + Add to create custom Liberty City Stories codes or multi-cheat combo macros.",
+                text = "Tap + Add to create custom cheat codes or multi-cheat combo macros.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -996,7 +1033,31 @@ private fun CheatItemCard(
       }
 
       Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(text = entry.label, style = MaterialTheme.typography.titleSmall)
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(
+            text = entry.label,
+            style = MaterialTheme.typography.titleSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+          )
+          Spacer(modifier = Modifier.width(6.dp))
+          Surface(
+            shape = RoundedCornerShape(6.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant,
+          ) {
+            Text(
+              text = entry.variation,
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+          }
+        }
         Text(
           text = entry.description,
           style = MaterialTheme.typography.bodySmall,

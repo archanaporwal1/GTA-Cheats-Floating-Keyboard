@@ -2,12 +2,18 @@ package com.example
 
 import android.content.Context
 import android.content.pm.PackageManager
+import android.text.InputType
+import android.view.KeyEvent
+import android.view.inputmethod.EditorInfo
+import android.widget.FrameLayout
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
@@ -33,19 +39,33 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `repository persists custom cheats macros and settings`() {
+  fun `repository persists custom cheats macros and settings via shared singleton`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
-    val repo = CheatRepository(context)
+    val repo = CheatRepository.getInstance(context)
+    val secondRef = CheatRepository.getInstance(context)
+    assertSame(repo, secondRef)
 
     val iii = repo.getBuiltInCheats(GameTitle.GTA_III)
     val vc = repo.getBuiltInCheats(GameTitle.VICE_CITY)
     val sa = repo.getBuiltInCheats(GameTitle.SAN_ANDREAS)
-    assertEquals(24, iii.size)
-    assertEquals(47, vc.size)
-    assertEquals(82, sa.size)
-    assertEquals(iii.size, iii.map { it.id }.distinct().size)
-    assertEquals(vc.size, vc.map { it.id }.distinct().size)
-    assertEquals(sa.size, sa.map { it.id }.distinct().size)
+    val lcs = repo.getBuiltInCheats(GameTitle.LIBERTY_CITY_STORIES)
+    val vcs = repo.getBuiltInCheats(GameTitle.VICE_CITY_STORIES)
+    val cw = repo.getBuiltInCheats(GameTitle.CHINATOWN_WARS)
+    val gtav = repo.getBuiltInCheats(GameTitle.GTA_V)
+
+    assertEquals(25, iii.size)
+    assertEquals(57, vc.size)
+    assertEquals(124, sa.size)
+    assertEquals(24, lcs.size)
+    assertEquals(24, vcs.size)
+    assertEquals(17, cw.size)
+    assertEquals(23, gtav.size)
+
+    val allBuiltInGames = listOf(iii, vc, sa, lcs, vcs, cw, gtav)
+    allBuiltInGames.forEach { list ->
+      assertEquals(list.size, list.map { it.id }.distinct().size)
+      assertTrue(list.all { it.code.isNotEmpty() && it.code == CheatRepository.sanitizeCheatCode(it.code) })
+    }
 
     val custom = repo.addCustomCheat("LCS Health", "Test", "ab-12!", CheatCategory.PLAYER)
     assertEquals("AB12", custom.code)
@@ -69,5 +89,51 @@ class ExampleRobolectricTest {
     assertTrue(reloaded.customCheatsFlow.value.any { it.id == custom.id })
     assertTrue(reloaded.customCheatsFlow.value.any { it.id == macro.id })
     assertFalse(reloaded.settingsFlow.value.isDarkTheme)
+  }
+
+  @Test
+  fun `ime service differentiates game windows from real text editors and preserves FrameLayout params`() {
+    assertFalse(CheatImeService.isRealEditableField(null))
+    assertFalse(
+      CheatImeService.isRealEditableField(
+        EditorInfo().apply { inputType = InputType.TYPE_NULL }
+      )
+    )
+    assertFalse(
+      CheatImeService.isRealEditableField(
+        EditorInfo().apply {
+          inputType = InputType.TYPE_CLASS_TEXT
+          initialSelStart = -1
+          initialSelEnd = -1
+        }
+      )
+    )
+    assertTrue(
+      CheatImeService.isRealEditableField(
+        EditorInfo().apply {
+          inputType = InputType.TYPE_CLASS_TEXT
+          initialSelStart = 0
+          initialSelEnd = 0
+        }
+      )
+    )
+    assertEquals(KeyEvent.KEYCODE_H, CheatImeService.charToKeyCode('h'))
+    assertEquals(KeyEvent.KEYCODE_9, CheatImeService.charToKeyCode('9'))
+
+    val controller = Robolectric.buildService(CheatImeService::class.java).create()
+    val service = controller.get()
+    val hostFrame = FrameLayout(service)
+    val inputView = service.onCreateInputView()
+    hostFrame.addView(inputView)
+
+    ImeBridge.setInjectingInGame(true)
+    service.onStartInputView(EditorInfo().apply { inputType = InputType.TYPE_NULL }, false)
+    assertTrue(inputView.layoutParams is FrameLayout.LayoutParams)
+
+    ImeBridge.setInjectingInGame(false)
+    service.onStartInputView(EditorInfo().apply { inputType = InputType.TYPE_CLASS_TEXT }, false)
+    assertTrue(inputView.layoutParams is FrameLayout.LayoutParams)
+
+    controller.destroy()
   }
 }

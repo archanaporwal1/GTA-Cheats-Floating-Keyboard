@@ -158,7 +158,11 @@ private fun MainDashboardScaffold(viewModel: MainViewModel) {
         Intent(context, FloatingOverlayService::class.java).apply {
           action = FloatingOverlayService.ACTION_EXPAND_DRAWER
         }
-      ContextCompat.startForegroundService(context, expandIntent)
+      runCatching {
+        ContextCompat.startForegroundService(context, expandIntent)
+      }.onFailure {
+        Toast.makeText(context, "Tap the floating bubble to expand", Toast.LENGTH_SHORT).show()
+      }
     } else {
       startFloatingOverlayService(context)
     }

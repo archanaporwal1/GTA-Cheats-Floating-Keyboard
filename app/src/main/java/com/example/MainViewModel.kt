@@ -39,7 +39,7 @@ data class SetupStatus(
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
-  val repository = CheatRepository(application)
+  val repository = CheatRepository.getInstance(application)
 
   private val _showWelcome = MutableStateFlow(true)
   val showWelcome: StateFlow<Boolean> = _showWelcome.asStateFlow()
@@ -152,9 +152,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     viewModelScope.launch {
       val delayMs = settings.value.keystrokeDelayMs
       if (entry.isMacro) {
-        ImeBridge.fireMacroSequence(entry.macroCodes, delayMs, entry.macroGapMs)
+        ImeBridge.fireMacroSequence(entry.macroCodes, delayMs, entry.macroGapMs, fromOverlay = false)
       } else {
-        ImeBridge.fireCheatSequence(entry.code, delayMs)
+        ImeBridge.fireCheatSequence(entry.code, delayMs, fromOverlay = false)
       }
     }
   }
@@ -162,7 +162,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   private fun readSystemSetupStatus(): SetupStatus {
     val ctx = getApplication<Application>()
     val imm = ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-    val enabledList = imm?.enabledInputMethodList.orEmpty()
+    val enabledList = runCatching { imm?.enabledInputMethodList.orEmpty() }.getOrDefault(emptyList())
     val pkg = ctx.packageName
     val imeClassName = CheatImeService::class.java.name
 
@@ -172,7 +172,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       }
 
     val defaultIme =
-      Settings.Secure.getString(ctx.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD).orEmpty()
+      runCatching {
+        Settings.Secure.getString(ctx.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD).orEmpty()
+      }.getOrDefault("")
     val isSelected =
       defaultIme.startsWith("$pkg/") || defaultIme.contains(imeClassName)
 

@@ -26,7 +26,6 @@ import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.view.inputmethod.InputMethodManager
-import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
@@ -94,22 +93,25 @@ class FloatingOverlayService : Service() {
   override fun onCreate() {
     super.onCreate()
     windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-    repository = CheatRepository(this)
+    repository = CheatRepository.getInstance(this)
 
     createNotificationChannel()
     val notification = buildNotification()
-    ServiceCompat.startForeground(
-      this,
-      NOTIFICATION_ID,
-      notification,
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-        ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-      } else {
-        0
-      },
-    )
+    val foregroundStarted =
+      runCatching {
+        ServiceCompat.startForeground(
+          this,
+          NOTIFICATION_ID,
+          notification,
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+          } else {
+            0
+          },
+        )
+      }.isSuccess
 
-    if (!Settings.canDrawOverlays(this)) {
+    if (!foregroundStarted || !Settings.canDrawOverlays(this)) {
       stopSelf()
       return
     }
@@ -183,20 +185,20 @@ class FloatingOverlayService : Service() {
   }
 
   /**
-   * Focus Handshake Fix:
-   * Temporarily mounts a 1x1px focusable EditText in the overlay window for 40ms,
-   * requests soft input so Android binds the IME InputConnection, and immediately removes
-   * the 1x1px anchor so touch & key focus returns cleanly to the underlying GTA game.
+   * Game Focus Handshake Fix:
+   * Briefly displays a 1x1px transparent non-editable View WITHOUT FLAG_NOT_FOCUSABLE for 35ms
+   * and immediately removes it. Removing the focusable window causes the underlying GTA game
+   * Activity to receive onWindowFocusChanged(true), prompting Android's InputMethodManager to
+   * bind CheatImeService directly to the game window (instead of stealing IME onto an EditText).
    */
   private suspend fun performFocusHandshake() = withContext(Dispatchers.Main.immediate) {
     if (!Settings.canDrawOverlays(this@FloatingOverlayService)) return@withContext
 
-    val anchor =
-      EditText(this@FloatingOverlayService).apply {
-        alpha = 0f
-        isFocusable = true
-        isFocusableInTouchMode = true
+    val bounceView =
+      View(this@FloatingOverlayService).apply {
         setBackgroundColor(Color.TRANSPARENT)
+        isFocusable = false
+        isFocusableInTouchMode = false
       }
 
     val params =
@@ -213,18 +215,13 @@ class FloatingOverlayService : Service() {
         y = 0
       }
 
-    val added = runCatching { windowManager.addView(anchor, params) }.isSuccess
+    val added = runCatching { windowManager.addView(bounceView, params) }.isSuccess
     if (!added) return@withContext
 
     try {
-      anchor.requestFocus()
-      val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-      @Suppress("DEPRECATION")
-      imm?.showSoftInput(anchor, InputMethodManager.SHOW_FORCED)
-      delay(40L)
+      delay(35L)
     } finally {
-      anchor.clearFocus()
-      removeViewSafely(anchor)
+      removeViewSafely(bounceView)
     }
   }
 
@@ -445,8 +442,10 @@ class FloatingOverlayService : Service() {
             marginEnd = dp(6)
           }
         setOnClickListener {
-          val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-          imm?.showInputMethodPicker()
+          runCatching {
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            imm?.showInputMethodPicker()
+          }
         }
       }
 
@@ -472,14 +471,19 @@ class FloatingOverlayService : Service() {
     header.addView(minimizeBtn)
     root.addView(header)
 
-    // Game Tabs Row
+    // Game Tabs Horizontal Scroll
+    val gameTabScroll =
+      HorizontalScrollView(this).apply {
+        isHorizontalScrollBarEnabled = false
+        setPadding(0, dp(2), 0, dp(6))
+      }
     val gameTabs =
       LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
-        setPadding(0, dp(2), 0, dp(6))
       }
     drawerGameTabContainer = gameTabs
-    root.addView(gameTabs)
+    gameTabScroll.addView(gameTabs)
+    root.addView(gameTabScroll)
     renderGameTabs()
 
     // Category Chips Horizontal Scroll
@@ -525,9 +529,23 @@ class FloatingOverlayService : Service() {
         gravity = Gravity.CENTER
       }
 
-    drawerView = root
-    drawerParams = params
-    runCatching { windowManager.addView(root, params) }
+    val added = runCatching { windowManager.addView(root, params) }.isSuccess
+    if (added) {
+      drawerView = root
+      drawerParams = params
+    } else {
+      isExpanded = false
+      drawerView = null
+      drawerParams = null
+      drawerListContainer = null
+      drawerGameTabContainer = null
+      drawerCategoryContainer = null
+      drawerStatusLabel = null
+      drawerAutoMinChip = null
+      if (!isHiddenByNotification) {
+        bubbleView?.visibility = View.VISIBLE
+      }
+    }
   }
 
   private fun collapseDrawer() {
@@ -559,7 +577,7 @@ class FloatingOverlayService : Service() {
   }
 
   private fun updateAutoMinChipStyle(chip: TextView, enabled: Boolean) {
-    chip.text = if (enabled) "Auto-Min: ON" else "Auto-Min: OFF"
+    chip.text = if (enabled) "Auto-Close: ON" else "Auto-Close: OFF"
     chip.setTextColor(if (enabled) Color.parseColor("#00E676") else Color.parseColor("#94A3B8"))
     chip.background =
       GradientDrawable().apply {
@@ -597,7 +615,6 @@ class FloatingOverlayService : Service() {
           text = game.shortLabel
           gravity = Gravity.CENTER
           maxLines = 1
-          ellipsize = TextUtils.TruncateAt.END
           setTextColor(if (active) Color.parseColor("#042111") else Color.parseColor("#CBD5E1"))
           setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
           typeface = Typeface.DEFAULT_BOLD
@@ -606,10 +623,13 @@ class FloatingOverlayService : Service() {
               cornerRadius = dp(8).toFloat()
               setColor(if (active) Color.parseColor("#00E676") else Color.parseColor("#18212C"))
             }
-          setPadding(dp(4), dp(7), dp(4), dp(7))
+          setPadding(dp(10), dp(6), dp(10), dp(6))
           layoutParams =
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-              setMargins(dp(2), 0, dp(2), 0)
+            LinearLayout.LayoutParams(
+              LinearLayout.LayoutParams.WRAP_CONTENT,
+              LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+              marginEnd = dp(6)
             }
           setOnClickListener {
             selectedGame = game
@@ -743,7 +763,7 @@ class FloatingOverlayService : Service() {
       if (cheat.isMacro) {
         "MACRO (${cheat.macroCodes.size}): ${cheat.macroCodes.joinToString(" + ")}"
       } else {
-        cheat.code
+        "${cheat.code} • ${cheat.variation}"
       }
 
     val codeView =
@@ -779,6 +799,7 @@ class FloatingOverlayService : Service() {
 
     card.setOnClickListener {
       serviceScope.launch {
+        val settings = repository.settingsFlow.value
         // Subtle green confirmation pulse
         val flashBg =
           GradientDrawable().apply {
@@ -789,31 +810,48 @@ class FloatingOverlayService : Service() {
         card.background = flashBg
         actionPill.text = "SENT"
 
-        val settings = repository.settingsFlow.value
+        if (settings.autoMinimizeAfterTap) {
+          delay(85L)
+          collapseDrawer()
+          // Wait briefly for WindowManager to restore full game window visibility
+          delay(45L)
+        }
+
         val ok =
           if (cheat.isMacro) {
-            ImeBridge.fireMacroSequence(cheat.macroCodes, settings.keystrokeDelayMs, cheat.macroGapMs)
+            ImeBridge.fireMacroSequence(
+              codes = cheat.macroCodes,
+              keyDelayMs = settings.keystrokeDelayMs,
+              macroGapMs = cheat.macroGapMs,
+              fromOverlay = true,
+            )
           } else {
-            ImeBridge.fireCheatSequence(cheat.code, settings.keystrokeDelayMs)
+            ImeBridge.fireCheatSequence(
+              code = cheat.code,
+              delayMs = settings.keystrokeDelayMs,
+              fromOverlay = true,
+            )
           }
 
         if (!ok) {
-          actionPill.text = "IME!"
-          actionPill.setTextColor(Color.parseColor("#FFB300"))
-          updateDrawerImeStatus()
+          if (!settings.autoMinimizeAfterTap && card.isAttachedToWindow) {
+            actionPill.text = "IME!"
+            actionPill.setTextColor(Color.parseColor("#FFB300"))
+            updateDrawerImeStatus()
+          }
           val msg =
             ImeBridge.lastDispatchResult.value?.message
               ?: "Select GTA Cheats-YV Keyboard via 'IME' button"
           Toast.makeText(this@FloatingOverlayService, msg, Toast.LENGTH_SHORT).show()
         }
 
-        delay(220L)
-        if (settings.autoMinimizeAfterTap && ok) {
-          collapseDrawer()
-        } else {
-          card.background = normalBg
-          actionPill.text = "TAP"
-          actionPill.setTextColor(Color.parseColor("#00E676"))
+        if (!settings.autoMinimizeAfterTap && card.isAttachedToWindow) {
+          delay(200L)
+          if (card.isAttachedToWindow) {
+            card.background = normalBg
+            actionPill.text = "TAP"
+            actionPill.setTextColor(Color.parseColor("#00E676"))
+          }
         }
       }
     }
@@ -900,8 +938,13 @@ class FloatingOverlayService : Service() {
   }
 
   private fun removeViewSafely(view: View?) {
-    if (view != null && view.isAttachedToWindow) {
-      runCatching { windowManager.removeViewImmediate(view) }
+    if (view == null) return
+    runCatching {
+      if (view.isAttachedToWindow) {
+        windowManager.removeViewImmediate(view)
+      }
+    }.onFailure {
+      runCatching { windowManager.removeView(view) }
     }
   }
 

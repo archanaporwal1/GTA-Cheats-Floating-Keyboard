@@ -70,7 +70,7 @@ fun HelpScreen(
             "2. Switch your active input method to 'GTA Cheats-YV Keyboard'.\n" +
             "3. Grant 'Display Over Other Apps' and tap Start Bubble.\n" +
             "4. Test inside the home screen Sandbox first to see codes type automatically.\n" +
-            "5. Open GTA III, Vice City, San Andreas, or Liberty City Stories, tap the YV bubble, and tap any cheat button once.",
+            "5. Open GTA III, Vice City, San Andreas, Liberty City Stories, Vice City Stories, Chinatown Wars, or GTA V Cloud, tap the YV bubble, and tap any cheat button once.",
       )
     }
 
@@ -80,7 +80,8 @@ fun HelpScreen(
         title = "Troubleshooting Cheat Injection",
         body =
           "• Cheats not registering in-game? Verify Step 2 shows 'Active' so GTA Cheats-YV Keyboard is selected instead of Gboard.\n" +
-            "• Playing GTA Definitive Edition or newer Android builds? Open Pause -> Options -> Accessibility -> Enter Cheat Code, tap the input box, then tap any cheat in the floating bubble.\n" +
+            "• Playing Definitive Edition or Chinatown Wars Replay Board? Open Pause -> Options -> Accessibility -> Enter Cheat Code (or Chinatown Replay Board), tap the input box, then tap any cheat.\n" +
+            "• Need Classic, Short Hash, or Alt Phrase versions? Use the version filter chips in the Cheats tab or switch variations directly inside the floating overlay.\n" +
             "• Characters missing on older devices? Increase Keystroke Speed slider to 24ms–32ms so the game engine reads every key.\n" +
             "• Need to type normally again? Tap 'Restore Normal Keyboard' on Setup or tap 'Switch Keyboard' right on the mini QWERTY bar.",
       ) {
@@ -180,7 +181,7 @@ fun PrivacyAndTermsScreen(modifier: Modifier = Modifier) {
         title = "Terms of Use & Independent Disclaimer",
         body =
           "• Single-Player Utility: GTA Cheats-YV is an independent, offline keyboard and macro utility designed purely for single-player classic mobile titles on your own device. It does not modify game binaries, memory, APKs, or save files, and must never be used to disrupt online multiplayer modes.\n" +
-            "• Trademark Disclaimer: GTA, Grand Theft Auto, GTA III, Vice City, San Andreas, and Liberty City Stories are registered trademarks of Rockstar Games / Take-Two Interactive Software, Inc. GTA Cheats-YV is an independent utility and is not affiliated with, endorsed by, or sponsored by Rockstar Games.\n" +
+            "• Trademark Disclaimer: GTA, Grand Theft Auto, GTA III, Vice City, San Andreas, Liberty City Stories, Vice City Stories, Chinatown Wars, and GTA V are registered trademarks of Rockstar Games / Take-Two Interactive Software, Inc. GTA Cheats-YV is an independent utility and is not affiliated with, endorsed by, or sponsored by Rockstar Games.\n" +
             "• Limitation of Liability: Provided 'as is' for personal entertainment. Contact $supportEmail for support or policy questions.",
       ) {
         Row(

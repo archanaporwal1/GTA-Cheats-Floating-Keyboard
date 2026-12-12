@@ -5,10 +5,12 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
+import android.os.Build
 import android.os.SystemClock
 import android.text.InputType
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.InputDevice
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.View
@@ -17,6 +19,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import kotlinx.coroutines.Dispatchers
@@ -58,6 +61,11 @@ object ImeBridge {
 
   internal fun getActiveService(): CheatImeService? = activeServiceRef?.get()
 
+  /**
+   * Bounces overlay window focus off a transient non-editable View (NOT an EditText)
+   * so Android's WindowManager & InputMethodManagerService re-focus the underlying game
+   * activity and bind InputConnection directly to the game window.
+   */
   @Volatile
   var requestFocusHandshake: (suspend () -> Unit)? = null
 
@@ -69,28 +77,36 @@ object ImeBridge {
     _isInjectingInGame.value = active
   }
 
-  private suspend fun ensureServiceBound(): CheatImeService? {
+  private suspend fun ensureServiceBound(fromOverlay: Boolean): CheatImeService? {
     getActiveService()?.let { return it }
-    val handshake = requestFocusHandshake ?: return null
-    _isInjectingInGame.value = true
-    try {
-      handshake.invoke()
-      repeat(15) {
-        delay(30L)
-        getActiveService()?.let { return it }
+    if (fromOverlay) {
+      val handshake = requestFocusHandshake
+      if (handshake != null) {
+        _isInjectingInGame.value = true
+        try {
+          handshake.invoke()
+          repeat(12) {
+            delay(25L)
+            getActiveService()?.let { return it }
+          }
+        } finally {
+          _isInjectingInGame.value = false
+        }
       }
-    } finally {
-      _isInjectingInGame.value = false
     }
     return getActiveService()
   }
 
-  suspend fun fireCheatSequence(code: String, delayMs: Long = 20L): Boolean {
+  suspend fun fireCheatSequence(
+    code: String,
+    delayMs: Long = 22L,
+    fromOverlay: Boolean = false,
+  ): Boolean {
     val clean = CheatRepository.sanitizeCheatCode(code)
     if (clean.isEmpty()) return false
 
     return dispatchMutex.withLock {
-      val service = ensureServiceBound()
+      val service = ensureServiceBound(fromOverlay)
       if (service == null) {
         _lastDispatchResult.value =
           CheatDispatchResult(
@@ -101,7 +117,7 @@ object ImeBridge {
         return@withLock false
       }
 
-      val result = service.dispatchCheatCode(clean, delayMs.coerceIn(10L, 50L))
+      val result = service.dispatchCheatCode(clean, delayMs.coerceIn(10L, 50L), fromOverlay)
       _lastDispatchResult.value = result
       result.success
     }
@@ -109,14 +125,15 @@ object ImeBridge {
 
   suspend fun fireMacroSequence(
     codes: List<String>,
-    keyDelayMs: Long = 20L,
+    keyDelayMs: Long = 22L,
     macroGapMs: Long = 150L,
+    fromOverlay: Boolean = false,
   ): Boolean {
     val cleanList = codes.map { CheatRepository.sanitizeCheatCode(it) }.filter { it.isNotEmpty() }
     if (cleanList.isEmpty()) return false
 
     return dispatchMutex.withLock {
-      val service = ensureServiceBound()
+      val service = ensureServiceBound(fromOverlay)
       if (service == null) {
         _lastDispatchResult.value =
           CheatDispatchResult(
@@ -130,7 +147,7 @@ object ImeBridge {
       var allSucceeded = true
       var lastMessage = ""
       for ((index, singleCode) in cleanList.withIndex()) {
-        val result = service.dispatchCheatCode(singleCode, keyDelayMs.coerceIn(10L, 50L))
+        val result = service.dispatchCheatCode(singleCode, keyDelayMs.coerceIn(10L, 50L), fromOverlay)
         if (!result.success) allSucceeded = false
         lastMessage = result.message
         if (index < cleanList.lastIndex) {
@@ -166,7 +183,9 @@ class CheatImeService : InputMethodService() {
     if (ImeBridge.getActiveService() === this) {
       ImeBridge.setActiveService(null)
     }
+    ImeBridge.setInjectingInGame(false)
     ImeBridge.markImeConnected(false)
+    keyboardContainer = null
     super.onDestroy()
   }
 
@@ -185,12 +204,7 @@ class CheatImeService : InputMethodService() {
   override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
     super.onStartInputView(info, restarting)
     val root = keyboardContainer ?: return
-    val isGameSession =
-      ImeBridge.isInjectingInGame.value ||
-        info == null ||
-        info.inputType == InputType.TYPE_NULL
-    if (isGameSession && ImeBridge.isInjectingInGame.value) {
-      // Keep IME view ultra-tiny (1px) during floating cheat injection so QWERTY never blocks the game
+    if (ImeBridge.isInjectingInGame.value) {
       renderStealthGameView(root)
     } else {
       rebuildKeyboardRows(root)
@@ -200,11 +214,19 @@ class CheatImeService : InputMethodService() {
   override fun onEvaluateFullscreenMode(): Boolean = false
 
   override fun onEvaluateInputViewShown(): Boolean {
-    // Allow IME binding when injecting cheats into game windows that don't expose EditTexts
     if (ImeBridge.isInjectingInGame.value) {
       return true
     }
     return super.onEvaluateInputViewShown()
+  }
+
+  override fun onComputeInsets(outInsets: Insets) {
+    super.onComputeInsets(outInsets)
+    if (ImeBridge.isInjectingInGame.value) {
+      outInsets.contentTopInsets = outInsets.visibleTopInsets
+      outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
+      outInsets.touchableRegion.setEmpty()
+    }
   }
 
   override fun onCreateInputView(): View {
@@ -213,6 +235,11 @@ class CheatImeService : InputMethodService() {
         orientation = LinearLayout.VERTICAL
         setBackgroundColor(Color.parseColor("#0D1117"))
         setPadding(dp(6), dp(8), dp(6), dp(10))
+        layoutParams =
+          FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+          )
       }
     keyboardContainer = root
     if (ImeBridge.isInjectingInGame.value) {
@@ -223,102 +250,84 @@ class CheatImeService : InputMethodService() {
     return root
   }
 
-  suspend fun dispatchCheatCode(code: String, delayMs: Long): CheatDispatchResult {
+  suspend fun dispatchCheatCode(
+    code: String,
+    delayMs: Long,
+    fromOverlay: Boolean = false,
+  ): CheatDispatchResult {
     ImeBridge.setInjectingInGame(true)
     var triggeredShowSelf = false
     try {
       var ic: InputConnection? = withContext(Dispatchers.Main.immediate) { currentInputConnection }
+      var editorInfo: EditorInfo? = withContext(Dispatchers.Main.immediate) { currentInputEditorInfo }
 
-      // Step 1: If game has no active InputConnection yet, request soft input directly on the game window
+      // Step 1: When fired from the overlay over a game, bounce focus if InputConnection is missing
+      // or still pointing to our own package instead of the underlying game.
+      if (fromOverlay && (ic == null || editorInfo?.packageName == packageName)) {
+        val handshake = ImeBridge.requestFocusHandshake
+        if (handshake != null) {
+          handshake.invoke()
+          repeat(12) {
+            delay(20L)
+            ic = withContext(Dispatchers.Main.immediate) { currentInputConnection }
+            editorInfo = withContext(Dispatchers.Main.immediate) { currentInputEditorInfo }
+            if (ic != null && editorInfo?.packageName != packageName) return@repeat
+          }
+        }
+      }
+
+      // Step 2: If still null (common on some Android 8-13 builds before soft input is requested),
+      // trigger a stealth 1x1 non-touchable show-self request so Android binds the game window.
       if (ic == null) {
         triggeredShowSelf = true
         withContext(Dispatchers.Main.immediate) {
           forceShowImeForGame()
         }
-        repeat(8) {
+        repeat(10) {
           delay(25L)
           ic = withContext(Dispatchers.Main.immediate) { currentInputConnection }
+          editorInfo = withContext(Dispatchers.Main.immediate) { currentInputEditorInfo }
           if (ic != null) return@repeat
         }
       }
 
-      // Step 2: If still null, perform 45ms overlay focus handshake to wake WindowManager focus,
-      // then immediately force-show IME on the underlying game window once focus snaps back
-      if (ic == null) {
-        val handshake = ImeBridge.requestFocusHandshake
-        if (handshake != null) {
-          handshake.invoke()
-          triggeredShowSelf = true
-          withContext(Dispatchers.Main.immediate) {
-            forceShowImeForGame()
-          }
-          repeat(10) {
-            delay(25L)
-            ic = withContext(Dispatchers.Main.immediate) { currentInputConnection }
-            if (ic != null) return@repeat
-          }
-        }
-      }
-
-      val targetPkg =
-        withContext(Dispatchers.Main.immediate) { currentInputEditorInfo?.packageName }.orEmpty()
+      val targetPkg = editorInfo?.packageName.orEmpty()
 
       if (ic == null) {
         return CheatDispatchResult(
           code = code,
           success = false,
           message =
-            "Game blocked direct keyboard input — tap the game screen or open game's 'Enter Cheat Code' box",
+            "Tap the game screen once (or open game's Enter Cheat Code box), then tap cheat again",
         )
       }
 
-      // Let newly bound InputConnection settle briefly
-      delay(30L)
+      // Let newly bound InputConnection settle before first key event
+      delay(25L)
 
+      val useTextCommit = isRealEditableField(editorInfo)
       val safeDelay = delayMs.coerceIn(10L, 50L)
+
       for (ch in code) {
-        val keyCode = charToKeyCode(ch) ?: continue
-        val downTime = SystemClock.uptimeMillis()
+        val activeIc = withContext(Dispatchers.Main.immediate) { currentInputConnection ?: ic }
+        if (activeIc == null) break
 
-        withContext(Dispatchers.Main.immediate) {
-          val activeIc = currentInputConnection ?: ic
-          val downEvent =
-            KeyEvent(
-              downTime,
-              downTime,
-              KeyEvent.ACTION_DOWN,
-              keyCode,
-              0,
-              0,
-              KeyCharacterMap.VIRTUAL_KEYBOARD,
-              0,
-              KeyEvent.FLAG_SOFT_KEYBOARD or KeyEvent.FLAG_KEEP_TOUCH_MODE,
-            )
-          activeIc?.sendKeyEvent(downEvent)
+        if (useTextCommit) {
+          val committed =
+            withContext(Dispatchers.Main.immediate) {
+              runCatching { activeIc.commitText(ch.toString(), 1) }.getOrDefault(false)
+            }
+          if (!committed) {
+            charToKeyCode(ch)?.let { keyCode ->
+              sendHeldHardwareKey(activeIc, keyCode, shift = ch in 'A'..'Z')
+            }
+          }
+          delay(safeDelay)
+        } else {
+          val keyCode = charToKeyCode(ch) ?: continue
+          sendHeldHardwareKey(activeIc, keyCode, shift = ch in 'A'..'Z')
+          delay(safeDelay)
         }
-
-        // Hold key pressed for 10ms so 30fps/60fps game loops reliably sample the key down state
-        delay(10L)
-
-        withContext(Dispatchers.Main.immediate) {
-          val activeIc = currentInputConnection ?: ic
-          val upTime = SystemClock.uptimeMillis()
-          val upEvent =
-            KeyEvent(
-              downTime,
-              upTime,
-              KeyEvent.ACTION_UP,
-              keyCode,
-              0,
-              0,
-              KeyCharacterMap.VIRTUAL_KEYBOARD,
-              0,
-              KeyEvent.FLAG_SOFT_KEYBOARD or KeyEvent.FLAG_KEEP_TOUCH_MODE,
-            )
-          activeIc?.sendKeyEvent(upEvent)
-        }
-
-        delay(safeDelay)
       }
 
       val targetHint = if (targetPkg.isNotEmpty()) " -> $targetPkg" else ""
@@ -330,10 +339,59 @@ class CheatImeService : InputMethodService() {
     } finally {
       if (triggeredShowSelf) {
         withContext(Dispatchers.Main.immediate) {
-          requestHideSelf(0)
+          runCatching { requestHideSelf(0) }
         }
       }
       ImeBridge.setInjectingInGame(false)
+    }
+  }
+
+  private suspend fun sendHeldHardwareKey(
+    ic: InputConnection,
+    keyCode: Int,
+    shift: Boolean,
+  ) {
+    val meta = if (shift) KeyEvent.META_SHIFT_ON else 0
+    val downTime = SystemClock.uptimeMillis()
+
+    withContext(Dispatchers.Main.immediate) {
+      val activeIc = currentInputConnection ?: ic
+      val downEvent =
+        KeyEvent(
+          downTime,
+          downTime,
+          KeyEvent.ACTION_DOWN,
+          keyCode,
+          0,
+          meta,
+          KeyCharacterMap.VIRTUAL_KEYBOARD,
+          0,
+          KeyEvent.FLAG_SOFT_KEYBOARD or KeyEvent.FLAG_KEEP_TOUCH_MODE,
+          InputDevice.SOURCE_KEYBOARD,
+        )
+      runCatching { activeIc.sendKeyEvent(downEvent) }
+    }
+
+    // Hold key pressed for 15ms so 30fps/60fps game engines reliably detect key down
+    delay(15L)
+
+    withContext(Dispatchers.Main.immediate) {
+      val activeIc = currentInputConnection ?: ic
+      val upTime = SystemClock.uptimeMillis()
+      val upEvent =
+        KeyEvent(
+          downTime,
+          upTime,
+          KeyEvent.ACTION_UP,
+          keyCode,
+          0,
+          meta,
+          KeyCharacterMap.VIRTUAL_KEYBOARD,
+          0,
+          KeyEvent.FLAG_SOFT_KEYBOARD or KeyEvent.FLAG_KEEP_TOUCH_MODE,
+          InputDevice.SOURCE_KEYBOARD,
+        )
+      runCatching { activeIc.sendKeyEvent(upEvent) }
     }
   }
 
@@ -350,11 +408,12 @@ class CheatImeService : InputMethodService() {
         KeyCharacterMap.VIRTUAL_KEYBOARD,
         0,
         KeyEvent.FLAG_SOFT_KEYBOARD or KeyEvent.FLAG_KEEP_TOUCH_MODE,
+        InputDevice.SOURCE_KEYBOARD,
       )
     val upEvent =
       KeyEvent(
         downTime,
-        downTime + 10L,
+        downTime + 12L,
         KeyEvent.ACTION_UP,
         keyCode,
         0,
@@ -362,19 +421,39 @@ class CheatImeService : InputMethodService() {
         KeyCharacterMap.VIRTUAL_KEYBOARD,
         0,
         KeyEvent.FLAG_SOFT_KEYBOARD or KeyEvent.FLAG_KEEP_TOUCH_MODE,
+        InputDevice.SOURCE_KEYBOARD,
       )
-    ic.sendKeyEvent(downEvent)
-    ic.sendKeyEvent(upEvent)
+    runCatching {
+      ic.sendKeyEvent(downEvent)
+      ic.sendKeyEvent(upEvent)
+    }
   }
 
   private fun forceShowImeForGame() {
-    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
-      @Suppress("DEPRECATION")
-      requestShowSelf(InputMethodManager.SHOW_FORCED)
+    runCatching {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        @Suppress("DEPRECATION")
+        requestShowSelf(InputMethodManager.SHOW_FORCED)
+      } else {
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        @Suppress("DEPRECATION")
+        imm?.toggleSoftInput(InputMethodManager.SHOW_FORCED, 0)
+      }
+    }
+  }
+
+  /**
+   * Preserves InputMethodService's FrameLayout.LayoutParams instance instead of replacing it
+   * with ViewGroup.LayoutParams (which throws ClassCastException inside FrameLayout).
+   */
+  private fun updateRootLayoutSize(root: LinearLayout, width: Int, height: Int) {
+    val existing = root.layoutParams
+    if (existing != null) {
+      existing.width = width
+      existing.height = height
+      root.layoutParams = existing
     } else {
-      val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-      @Suppress("DEPRECATION")
-      imm?.toggleSoftInput(InputMethodManager.SHOW_FORCED, 0)
+      root.layoutParams = FrameLayout.LayoutParams(width, height)
     }
   }
 
@@ -382,10 +461,10 @@ class CheatImeService : InputMethodService() {
     root.removeAllViews()
     root.setBackgroundColor(Color.TRANSPARENT)
     root.setPadding(0, 0, 0, 0)
-    root.layoutParams = ViewGroup.LayoutParams(1, 1)
+    updateRootLayoutSize(root, 1, 1)
     root.addView(
       View(this).apply {
-        layoutParams = ViewGroup.LayoutParams(1, 1)
+        layoutParams = LinearLayout.LayoutParams(1, 1)
       }
     )
   }
@@ -394,11 +473,11 @@ class CheatImeService : InputMethodService() {
     root.removeAllViews()
     root.setBackgroundColor(Color.parseColor("#0D1117"))
     root.setPadding(dp(6), dp(8), dp(6), dp(10))
-    root.layoutParams =
-      ViewGroup.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-      )
+    updateRootLayoutSize(
+      root,
+      ViewGroup.LayoutParams.MATCH_PARENT,
+      ViewGroup.LayoutParams.WRAP_CONTENT,
+    )
 
     val topBar =
       LinearLayout(this).apply {
@@ -424,13 +503,15 @@ class CheatImeService : InputMethodService() {
 
     val switchKeyboardBtn =
       createUtilityButton("Switch Keyboard", accent = true) {
-        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-        imm?.showInputMethodPicker()
+        runCatching {
+          val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+          imm?.showInputMethodPicker()
+        }
       }
 
     val hideBtn =
       createUtilityButton("Hide") {
-        requestHideSelf(0)
+        runCatching { requestHideSelf(0) }
       }
 
     topBar.addView(brandBadge)
@@ -460,7 +541,7 @@ class CheatImeService : InputMethodService() {
             charToKeyCode(ch)?.let { keyCode ->
               val ic = currentInputConnection
               if (ic != null) sendHardwareKeyPress(ic, keyCode)
-              else sendDownUpKeyEvents(keyCode)
+              else runCatching { sendDownUpKeyEvents(keyCode) }
             }
           }
         )
@@ -481,7 +562,7 @@ class CheatImeService : InputMethodService() {
             charToKeyCode(ch)?.let { keyCode ->
               val ic = currentInputConnection
               if (ic != null) sendHardwareKeyPress(ic, keyCode)
-              else sendDownUpKeyEvents(keyCode)
+              else runCatching { sendDownUpKeyEvents(keyCode) }
             }
           }
         )
@@ -491,7 +572,7 @@ class CheatImeService : InputMethodService() {
         createKeyButton("⌫", weight = 1.5f, isSpecial = true) {
           val ic = currentInputConnection
           if (ic != null) sendHardwareKeyPress(ic, KeyEvent.KEYCODE_DEL)
-          else sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+          else runCatching { sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL) }
         }
       )
     }
@@ -505,22 +586,24 @@ class CheatImeService : InputMethodService() {
 
       addView(
         createKeyButton("SWITCH TO GBOARD / SYSTEM", weight = 2.2f, isSpecial = true) {
-          val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-          imm?.showInputMethodPicker()
+          runCatching {
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            imm?.showInputMethodPicker()
+          }
         }
       )
       addView(
         createKeyButton("SPACE", weight = 2.4f) {
           val ic = currentInputConnection
           if (ic != null) sendHardwareKeyPress(ic, KeyEvent.KEYCODE_SPACE)
-          else sendDownUpKeyEvents(KeyEvent.KEYCODE_SPACE)
+          else runCatching { sendDownUpKeyEvents(KeyEvent.KEYCODE_SPACE) }
         }
       )
       addView(
         createKeyButton("ENTER", weight = 1.3f, isAccent = true) {
           val ic = currentInputConnection
           if (ic != null) sendHardwareKeyPress(ic, KeyEvent.KEYCODE_ENTER)
-          else sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
+          else runCatching { sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER) }
         }
       )
     }
@@ -618,6 +701,20 @@ class CheatImeService : InputMethodService() {
         in '0'..'9' -> KeyEvent.KEYCODE_0 + (upper - '0')
         else -> null
       }
+    }
+
+    /**
+     * Real editable text boxes (Compose TextField, Android EditText, Definitive Edition cheat dialog)
+     * expose non-null inputType AND valid cursor selection bounds (>= 0), whereas native game loops
+     * (SurfaceView / NVEventQueueActivity / SDLActivity) either report TYPE_NULL or -1 selection.
+     */
+    fun isRealEditableField(editorInfo: EditorInfo?): Boolean {
+      if (editorInfo == null) return false
+      val hasInputClass = (editorInfo.inputType and InputType.TYPE_MASK_CLASS) != 0
+      return editorInfo.inputType != InputType.TYPE_NULL &&
+        hasInputClass &&
+        editorInfo.initialSelStart >= 0 &&
+        editorInfo.initialSelEnd >= 0
     }
   }
 }
