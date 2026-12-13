@@ -418,12 +418,12 @@ class FloatingOverlayService : Service() {
         elevation = dp(12).toFloat()
       }
 
-    // Header Row (drag handle to reposition menu freely over game HUD)
+    // Header Row 1 (drag handle + status + keyboard + close)
     val header =
       LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(0, 0, 0, dp(6))
+        setPadding(0, 0, 0, dp(4))
       }
 
     val titleBlock =
@@ -438,11 +438,15 @@ class FloatingOverlayService : Service() {
         setTextColor(Color.parseColor("#FFFFFF"))
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
         typeface = Typeface.DEFAULT_BOLD
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
       }
 
     val statusText =
       TextView(this).apply {
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
       }
     drawerStatusLabel = statusText
     updateDrawerImeStatus()
@@ -454,7 +458,7 @@ class FloatingOverlayService : Service() {
       TextView(this).apply {
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
         typeface = Typeface.DEFAULT_BOLD
-        setPadding(dp(8), dp(5), dp(8), dp(5))
+        setPadding(dp(9), dp(5), dp(9), dp(5))
         layoutParams =
           LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -475,7 +479,7 @@ class FloatingOverlayService : Service() {
       TextView(this).apply {
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
         typeface = Typeface.DEFAULT_BOLD
-        setPadding(dp(8), dp(5), dp(8), dp(5))
+        setPadding(dp(9), dp(5), dp(9), dp(5))
         layoutParams =
           LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -497,16 +501,14 @@ class FloatingOverlayService : Service() {
 
     val imeBtn =
       TextView(this).apply {
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
         typeface = Typeface.DEFAULT_BOLD
-        setPadding(dp(8), dp(5), dp(8), dp(5))
+        setPadding(dp(9), dp(5), dp(9), dp(5))
         layoutParams =
           LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
             LinearLayout.LayoutParams.WRAP_CONTENT,
-          ).apply {
-            marginEnd = dp(6)
-          }
+          )
         setOnClickListener {
           if (isOurImeDefaultSelected() && !ImeBridge.isServiceBound()) {
             launchQuickImeWarmup()
@@ -525,20 +527,17 @@ class FloatingOverlayService : Service() {
       TextView(this).apply {
         text = "⌨"
         setTextColor(Color.parseColor("#CBD5E1"))
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
         typeface = Typeface.DEFAULT_BOLD
+        gravity = Gravity.CENTER
         background =
           GradientDrawable().apply {
-            cornerRadius = dp(8).toFloat()
+            cornerRadius = dp(10).toFloat()
             setColor(Color.parseColor("#18212C"))
             setStroke(dp(1), Color.parseColor("#334155"))
           }
-        setPadding(dp(7), dp(4), dp(7), dp(4))
         layoutParams =
-          LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-          ).apply {
+          LinearLayout.LayoutParams(dp(34), dp(32)).apply {
             marginEnd = dp(6)
           }
         setOnClickListener {
@@ -567,17 +566,25 @@ class FloatingOverlayService : Service() {
             cornerRadius = dp(10).toFloat()
             setColor(Color.parseColor("#1D2530"))
           }
-        layoutParams = LinearLayout.LayoutParams(dp(32), dp(32))
+        layoutParams = LinearLayout.LayoutParams(dp(34), dp(32))
         setOnClickListener { collapseDrawer() }
       }
 
     header.addView(titleBlock)
-    header.addView(autoMinChip)
-    header.addView(keyModeChip)
-    header.addView(imeBtn)
     header.addView(keysBtn)
     header.addView(minimizeBtn)
     root.addView(header)
+
+    val controlsRow =
+      LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(0, 0, 0, dp(6))
+      }
+    controlsRow.addView(autoMinChip)
+    controlsRow.addView(keyModeChip)
+    controlsRow.addView(imeBtn)
+    root.addView(controlsRow)
 
     // Game Tabs Horizontal Scroll
     val gameTabScroll =
@@ -1140,11 +1147,7 @@ class FloatingOverlayService : Service() {
 
     card.setOnClickListener {
       if (!isOurImeDefaultSelected()) {
-        Toast.makeText(
-          this@FloatingOverlayService,
-          "Select 'GTA Cheats-YV Keyboard' to activate cheats in game",
-          Toast.LENGTH_SHORT,
-        ).show()
+        showOverlayHudBanner("Select 'GTA Cheats-YV Keyboard' as active keyboard first", isSuccess = false)
         runCatching {
           val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
           imm?.showInputMethodPicker()
@@ -1156,11 +1159,7 @@ class FloatingOverlayService : Service() {
         actionPill.text = "WAKE"
         actionPill.setTextColor(Color.parseColor("#FFB300"))
         updateDrawerImeStatus()
-        Toast.makeText(
-          this@FloatingOverlayService,
-          "Waking GTA Cheats-YV Keyboard...",
-          Toast.LENGTH_SHORT,
-        ).show()
+        showOverlayHudBanner("Waking GTA Cheats-YV Keyboard...", isSuccess = false)
         launchQuickImeWarmup()
         return@setOnClickListener
       }
