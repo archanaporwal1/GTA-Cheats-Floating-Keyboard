@@ -10,6 +10,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
@@ -46,7 +47,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
 object OverlayBridge {
@@ -80,14 +80,19 @@ class FloatingOverlayService : Service() {
   private var isHiddenByNotification = false
   private var selectedGame = GameTitle.SAN_ANDREAS
   private var selectedCategory = CheatCategory.ALL
+  private var selectedVariation = "All"
 
+  private var bubbleContainer: FrameLayout? = null
+  private var bubbleIconView: ImageView? = null
   private var drawerListContainer: LinearLayout? = null
   private var drawerGameTabContainer: LinearLayout? = null
   private var drawerCategoryContainer: LinearLayout? = null
   private var drawerStatusLabel: TextView? = null
   private var drawerAutoMinChip: TextView? = null
+  private var drawerImeBtn: TextView? = null
   private var settingsJob: Job? = null
   private var imeStatusJob: Job? = null
+  private var bubblePulseJob: Job? = null
   private var edgeAnimator: ValueAnimator? = null
 
   override fun onCreate() {
@@ -118,7 +123,6 @@ class FloatingOverlayService : Service() {
 
     OverlayBridge.setRunning(true)
     OverlayBridge.setBubbleVisible(true)
-    ImeBridge.requestFocusHandshake = { performFocusHandshake() }
 
     setupBubbleView()
     observeStateUpdates()
@@ -143,16 +147,44 @@ class FloatingOverlayService : Service() {
 
   override fun onBind(intent: Intent?): IBinder? = null
 
+  override fun onConfigurationChanged(newConfig: Configuration) {
+    super.onConfigurationChanged(newConfig)
+    val metrics = resources.displayMetrics
+    val bView = bubbleView
+    val bParams = bubbleParams
+    if (bView != null && bParams != null) {
+      val sizePx = dp(48)
+      val clampedY =
+        bParams.y.coerceIn(dp(24), (metrics.heightPixels - sizePx - dp(24)).coerceAtLeast(dp(24)))
+      val onLeft = bParams.x + sizePx / 2 < metrics.widthPixels / 2
+      val snappedX =
+        if (onLeft) dp(10) else (metrics.widthPixels - sizePx - dp(10)).coerceAtLeast(0)
+      bParams.x = snappedX
+      bParams.y = clampedY
+      if (bView.isAttachedToWindow) {
+        runCatching { windowManager.updateViewLayout(bView, bParams) }
+      }
+      repository.saveBubblePosition(snappedX, clampedY)
+    }
+
+    if (isExpanded) {
+      collapseDrawer()
+      expandDrawer()
+    }
+  }
+
   override fun onDestroy() {
     edgeAnimator?.cancel()
     edgeAnimator = null
+    bubblePulseJob?.cancel()
     settingsJob?.cancel()
     imeStatusJob?.cancel()
     serviceScope.cancel()
-    ImeBridge.requestFocusHandshake = null
     removeViewSafely(bubbleView)
     removeViewSafely(drawerView)
     bubbleView = null
+    bubbleContainer = null
+    bubbleIconView = null
     drawerView = null
     OverlayBridge.setRunning(false)
     super.onDestroy()
@@ -182,47 +214,6 @@ class FloatingOverlayService : Service() {
           updateDrawerImeStatus()
         }
       }
-  }
-
-  /**
-   * Game Focus Handshake Fix:
-   * Briefly displays a 1x1px transparent non-editable View WITHOUT FLAG_NOT_FOCUSABLE for 35ms
-   * and immediately removes it. Removing the focusable window causes the underlying GTA game
-   * Activity to receive onWindowFocusChanged(true), prompting Android's InputMethodManager to
-   * bind CheatImeService directly to the game window (instead of stealing IME onto an EditText).
-   */
-  private suspend fun performFocusHandshake() = withContext(Dispatchers.Main.immediate) {
-    if (!Settings.canDrawOverlays(this@FloatingOverlayService)) return@withContext
-
-    val bounceView =
-      View(this@FloatingOverlayService).apply {
-        setBackgroundColor(Color.TRANSPARENT)
-        isFocusable = false
-        isFocusableInTouchMode = false
-      }
-
-    val params =
-      WindowManager.LayoutParams(
-        1,
-        1,
-        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-        WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-          WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
-        PixelFormat.TRANSLUCENT,
-      ).apply {
-        gravity = Gravity.TOP or Gravity.START
-        x = 0
-        y = 0
-      }
-
-    val added = runCatching { windowManager.addView(bounceView, params) }.isSuccess
-    if (!added) return@withContext
-
-    try {
-      delay(35L)
-    } finally {
-      removeViewSafely(bounceView)
-    }
   }
 
   @SuppressLint("ClickableViewAccessibility")
@@ -321,9 +312,39 @@ class FloatingOverlayService : Service() {
       }
     }
 
+    bubbleContainer = container
+    bubbleIconView = iconView
     bubbleView = container
     bubbleParams = params
     runCatching { windowManager.addView(container, params) }
+  }
+
+  private fun pulseBubbleFeedback(success: Boolean) {
+    val container = bubbleContainer ?: return
+    val icon = bubbleIconView ?: return
+    val accent = if (success) Color.parseColor("#00E676") else Color.parseColor("#FFB300")
+    val bgTint = if (success) Color.parseColor("#E60B3520") else Color.parseColor("#E6332200")
+    bubblePulseJob?.cancel()
+    bubblePulseJob =
+      serviceScope.launch {
+        container.background =
+          GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(bgTint)
+            setStroke(dp(3), accent)
+          }
+        icon.setColorFilter(accent)
+        container.animate().scaleX(1.16f).scaleY(1.16f).setDuration(90L).start()
+        delay(600L)
+        container.background =
+          GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.parseColor("#E60D0D0D"))
+            setStroke(dp(2), Color.parseColor("#00E676"))
+          }
+        icon.setColorFilter(Color.parseColor("#00E676"))
+        container.animate().scaleX(1.0f).scaleY(1.0f).setDuration(120L).start()
+      }
   }
 
   private fun snapBubbleToEdge(view: View, params: WindowManager.LayoutParams, sizePx: Int) {
@@ -346,29 +367,45 @@ class FloatingOverlayService : Service() {
     repository.saveBubblePosition(targetX, params.y)
   }
 
+  @SuppressLint("ClickableViewAccessibility")
   private fun expandDrawer() {
     if (isExpanded) return
     edgeAnimator?.cancel()
     isExpanded = true
     bubbleView?.visibility = View.GONE
 
-    val drawerWidth = dp(310).coerceAtMost((resources.displayMetrics.widthPixels * 0.90f).toInt())
-    val drawerHeight = dp(400).coerceAtMost((resources.displayMetrics.heightPixels * 0.80f).toInt())
+    val metrics = resources.displayMetrics
+    val isLandscape = metrics.widthPixels > metrics.heightPixels
+    val drawerWidth =
+      if (isLandscape) {
+        dp(480).coerceAtMost((metrics.widthPixels * 0.74f).toInt())
+      } else {
+        dp(330).coerceAtMost((metrics.widthPixels * 0.92f).toInt())
+      }
+    val drawerHeight =
+      if (isLandscape) {
+        dp(330).coerceAtMost((metrics.heightPixels * 0.86f).toInt())
+      } else {
+        dp(430).coerceAtMost((metrics.heightPixels * 0.76f).toInt())
+      }
 
     val root =
       LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
+        alpha = 0f
+        scaleX = 0.94f
+        scaleY = 0.94f
         background =
           GradientDrawable().apply {
             cornerRadius = dp(18).toFloat()
-            setColor(Color.parseColor("#E60D0D0D"))
+            setColor(Color.parseColor("#EB0A0E14"))
             setStroke(dp(1) + 1, Color.parseColor("#00E676"))
           }
         setPadding(dp(12), dp(10), dp(12), dp(10))
         elevation = dp(12).toFloat()
       }
 
-    // Header Row
+    // Header Row (drag handle to reposition menu freely over game HUD)
     val header =
       LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
@@ -384,7 +421,7 @@ class FloatingOverlayService : Service() {
 
     val titleText =
       TextView(this).apply {
-        text = "GTA Cheats-YV"
+        text = "GTA Cheats-YV  ⋮⋮"
         setTextColor(Color.parseColor("#FFFFFF"))
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
         typeface = Typeface.DEFAULT_BOLD
@@ -423,16 +460,8 @@ class FloatingOverlayService : Service() {
 
     val imeBtn =
       TextView(this).apply {
-        text = "IME"
-        setTextColor(Color.parseColor("#38BDF8"))
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
         typeface = Typeface.DEFAULT_BOLD
-        background =
-          GradientDrawable().apply {
-            cornerRadius = dp(8).toFloat()
-            setColor(Color.parseColor("#0B2C3E"))
-            setStroke(dp(1), Color.parseColor("#38BDF8"))
-          }
         setPadding(dp(8), dp(5), dp(8), dp(5))
         layoutParams =
           LinearLayout.LayoutParams(
@@ -442,12 +471,18 @@ class FloatingOverlayService : Service() {
             marginEnd = dp(6)
           }
         setOnClickListener {
-          runCatching {
-            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-            imm?.showInputMethodPicker()
+          if (isOurImeDefaultSelected() && !ImeBridge.isServiceBound()) {
+            launchQuickImeWarmup()
+          } else {
+            runCatching {
+              val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+              imm?.showInputMethodPicker()
+            }
           }
         }
       }
+    drawerImeBtn = imeBtn
+    updateDrawerImeStatus()
 
     val minimizeBtn =
       TextView(this).apply {
@@ -526,13 +561,53 @@ class FloatingOverlayService : Service() {
           WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
         PixelFormat.TRANSLUCENT,
       ).apply {
-        gravity = Gravity.CENTER
+        gravity = Gravity.TOP or Gravity.START
+        x = ((metrics.widthPixels - drawerWidth) / 2).coerceAtLeast(0)
+        y = ((metrics.heightPixels - drawerHeight) / 2).coerceAtLeast(dp(16))
       }
+
+    // Allow dragging the menu by its title bar like an internal game mod menu
+    var dragStartX = 0
+    var dragStartY = 0
+    var touchStartX = 0f
+    var touchStartY = 0f
+    titleBlock.setOnTouchListener { _, event ->
+      when (event.actionMasked) {
+        MotionEvent.ACTION_DOWN -> {
+          dragStartX = params.x
+          dragStartY = params.y
+          touchStartX = event.rawX
+          touchStartY = event.rawY
+          true
+        }
+        MotionEvent.ACTION_MOVE -> {
+          val m = resources.displayMetrics
+          params.x =
+            (dragStartX + (event.rawX - touchStartX).toInt())
+              .coerceIn(0, (m.widthPixels - drawerWidth).coerceAtLeast(0))
+          params.y =
+            (dragStartY + (event.rawY - touchStartY).toInt())
+              .coerceIn(dp(12), (m.heightPixels - drawerHeight - dp(12)).coerceAtLeast(dp(12)))
+          if (root.isAttachedToWindow) {
+            runCatching { windowManager.updateViewLayout(root, params) }
+          }
+          true
+        }
+        else -> true
+      }
+    }
 
     val added = runCatching { windowManager.addView(root, params) }.isSuccess
     if (added) {
       drawerView = root
       drawerParams = params
+      root.animate()
+        .alpha(1f)
+        .scaleX(1f)
+        .scaleY(1f)
+        .setDuration(110L)
+        .setInterpolator(DecelerateInterpolator())
+        .start()
     } else {
       isExpanded = false
       drawerView = null
@@ -542,6 +617,7 @@ class FloatingOverlayService : Service() {
       drawerCategoryContainer = null
       drawerStatusLabel = null
       drawerAutoMinChip = null
+      drawerImeBtn = null
       if (!isHiddenByNotification) {
         bubbleView?.visibility = View.VISIBLE
       }
@@ -558,6 +634,7 @@ class FloatingOverlayService : Service() {
     drawerCategoryContainer = null
     drawerStatusLabel = null
     drawerAutoMinChip = null
+    drawerImeBtn = null
     if (!isHiddenByNotification) {
       bubbleView?.visibility = View.VISIBLE
     }
@@ -589,13 +666,67 @@ class FloatingOverlayService : Service() {
 
   private fun updateDrawerImeStatus() {
     val label = drawerStatusLabel ?: return
+    val imeBtn = drawerImeBtn
     val isDefaultIme = isOurImeDefaultSelected()
-    if (isDefaultIme) {
-      label.text = "● Keyboard Ready (${repository.settingsFlow.value.keystrokeDelayMs}ms)"
-      label.setTextColor(Color.parseColor("#00E676"))
-    } else {
-      label.text = "▲ Tap 'IME' to select GTA Cheats-YV Keyboard"
-      label.setTextColor(Color.parseColor("#FFB300"))
+    val isBound = ImeBridge.isServiceBound()
+    val delayMs = repository.settingsFlow.value.keystrokeDelayMs
+    when {
+      !isDefaultIme -> {
+        label.text = "▲ Tap 'IME' to select GTA Cheats-YV Keyboard"
+        label.setTextColor(Color.parseColor("#FFB300"))
+        imeBtn?.apply {
+          text = "IME"
+          setTextColor(Color.parseColor("#FFB300"))
+          background =
+            GradientDrawable().apply {
+              cornerRadius = dp(8).toFloat()
+              setColor(Color.parseColor("#332200"))
+              setStroke(dp(1), Color.parseColor("#FFB300"))
+            }
+        }
+      }
+      !isBound -> {
+        label.text = "▲ Keyboard sleeping — tap 'WAKE' once"
+        label.setTextColor(Color.parseColor("#FFB300"))
+        imeBtn?.apply {
+          text = "WAKE"
+          setTextColor(Color.parseColor("#042111"))
+          background =
+            GradientDrawable().apply {
+              cornerRadius = dp(8).toFloat()
+              setColor(Color.parseColor("#FFB300"))
+              setStroke(dp(1), Color.parseColor("#FFD54F"))
+            }
+        }
+      }
+      ImeBridge.hasGameConnection(packageName) -> {
+        label.text = "● Game Linked • ${delayMs}ms"
+        label.setTextColor(Color.parseColor("#00E676"))
+        imeBtn?.apply {
+          text = "IME"
+          setTextColor(Color.parseColor("#38BDF8"))
+          background =
+            GradientDrawable().apply {
+              cornerRadius = dp(8).toFloat()
+              setColor(Color.parseColor("#0B2C3E"))
+              setStroke(dp(1), Color.parseColor("#38BDF8"))
+            }
+        }
+      }
+      else -> {
+        label.text = "● Keyboard Ready (${delayMs}ms)"
+        label.setTextColor(Color.parseColor("#00E676"))
+        imeBtn?.apply {
+          text = "IME"
+          setTextColor(Color.parseColor("#38BDF8"))
+          background =
+            GradientDrawable().apply {
+              cornerRadius = dp(8).toFloat()
+              setColor(Color.parseColor("#0B2C3E"))
+              setStroke(dp(1), Color.parseColor("#38BDF8"))
+            }
+        }
+      }
     }
   }
 
@@ -633,7 +764,9 @@ class FloatingOverlayService : Service() {
             }
           setOnClickListener {
             selectedGame = game
+            selectedVariation = "All"
             renderGameTabs()
+            renderCategoryChips()
             renderCheatCards()
           }
         }
@@ -641,9 +774,49 @@ class FloatingOverlayService : Service() {
     }
   }
 
+  private fun availableVariationsForSelectedGame(): List<String> {
+    if (selectedGame == GameTitle.CUSTOM) return emptyList()
+    val distinct = repository.getBuiltInCheats(selectedGame).map { it.variation }.distinct()
+    return if (distinct.size > 1) listOf("All") + distinct else emptyList()
+  }
+
   private fun renderCategoryChips() {
     val container = drawerCategoryContainer ?: return
     container.removeAllViews()
+
+    val variations = availableVariationsForSelectedGame()
+    if (variations.isNotEmpty()) {
+      val currentVar = if (selectedVariation in variations) selectedVariation else "All"
+      val varChip =
+        TextView(this).apply {
+          text = if (currentVar == "All") "Ver: All ▾" else "$currentVar ▾"
+          setTextColor(if (currentVar == "All") Color.parseColor("#38BDF8") else Color.parseColor("#042111"))
+          setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+          typeface = Typeface.DEFAULT_BOLD
+          background =
+            GradientDrawable().apply {
+              cornerRadius = dp(12).toFloat()
+              setColor(if (currentVar == "All") Color.parseColor("#0B2C3E") else Color.parseColor("#38BDF8"))
+              setStroke(dp(1), Color.parseColor("#38BDF8"))
+            }
+          setPadding(dp(10), dp(5), dp(10), dp(5))
+          layoutParams =
+            LinearLayout.LayoutParams(
+              LinearLayout.LayoutParams.WRAP_CONTENT,
+              LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+              marginEnd = dp(6)
+            }
+          setOnClickListener {
+            val idx = variations.indexOf(currentVar).coerceAtLeast(0)
+            selectedVariation = variations[(idx + 1) % variations.size]
+            renderCategoryChips()
+            renderCheatCards()
+          }
+        }
+      container.addView(varChip)
+    }
+
     CheatCategory.entries.forEach { category ->
       val active = category == selectedCategory
       val chip =
@@ -679,7 +852,14 @@ class FloatingOverlayService : Service() {
   private fun renderCheatCards() {
     val container = drawerListContainer ?: return
     container.removeAllViews()
-    val cheats = repository.getCheatsForGame(selectedGame, selectedCategory)
+    val base = repository.getCheatsForGame(selectedGame, selectedCategory)
+    val variations = availableVariationsForSelectedGame()
+    val cheats =
+      if (selectedVariation == "All" || variations.isEmpty() || selectedVariation !in variations) {
+        base
+      } else {
+        base.filter { it.variation == selectedVariation }
+      }
 
     if (cheats.isEmpty()) {
       val emptyText =
@@ -688,7 +868,7 @@ class FloatingOverlayService : Service() {
             if (selectedGame == GameTitle.CUSTOM) {
               "No custom cheats in this filter.\nAdd custom codes or macros inside GTA Cheats-YV app."
             } else {
-              "No cheats in ${selectedCategory.label} category."
+              "No cheats match this filter."
             }
           setTextColor(Color.parseColor("#94A3B8"))
           setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
@@ -699,12 +879,55 @@ class FloatingOverlayService : Service() {
       return
     }
 
-    cheats.forEach { cheat ->
-      container.addView(createCheatCardView(cheat))
+    val isLandscape = resources.displayMetrics.widthPixels > resources.displayMetrics.heightPixels
+    if (isLandscape) {
+      var index = 0
+      while (index < cheats.size) {
+        val row =
+          LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams =
+              LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+              ).apply {
+                bottomMargin = dp(6)
+              }
+          }
+        val leftCard = createCheatCardView(cheats[index], inGrid = true)
+        row.addView(
+          leftCard,
+          LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+            marginEnd = dp(4)
+          },
+        )
+        if (index + 1 < cheats.size) {
+          val rightCard = createCheatCardView(cheats[index + 1], inGrid = true)
+          row.addView(
+            rightCard,
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+              marginStart = dp(4)
+            },
+          )
+        } else {
+          row.addView(
+            View(this),
+            LinearLayout.LayoutParams(0, 1, 1f).apply {
+              marginStart = dp(4)
+            },
+          )
+        }
+        container.addView(row)
+        index += 2
+      }
+    } else {
+      cheats.forEach { cheat ->
+        container.addView(createCheatCardView(cheat, inGrid = false))
+      }
     }
   }
 
-  private fun createCheatCardView(cheat: CheatEntry): View {
+  private fun createCheatCardView(cheat: CheatEntry, inGrid: Boolean = false): View {
     val normalBg =
       GradientDrawable().apply {
         cornerRadius = dp(12).toFloat()
@@ -717,20 +940,22 @@ class FloatingOverlayService : Service() {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         background = normalBg
-        setPadding(dp(10), dp(9), dp(10), dp(9))
-        layoutParams =
-          LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-          ).apply {
-            bottomMargin = dp(6)
-          }
+        setPadding(dp(if (inGrid) 8 else 10), dp(9), dp(if (inGrid) 8 else 10), dp(9))
+        if (!inGrid) {
+          layoutParams =
+            LinearLayout.LayoutParams(
+              LinearLayout.LayoutParams.MATCH_PARENT,
+              LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+              bottomMargin = dp(6)
+            }
+        }
       }
 
     val badgeText =
       TextView(this).apply {
         text = iconGlyph(cheat.iconType)
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, if (inGrid) 14f else 16f)
         gravity = Gravity.CENTER
         background =
           GradientDrawable().apply {
@@ -738,8 +963,8 @@ class FloatingOverlayService : Service() {
             setColor(if (cheat.isMacro) Color.parseColor("#332400") else Color.parseColor("#0C3120"))
           }
         layoutParams =
-          LinearLayout.LayoutParams(dp(36), dp(36)).apply {
-            marginEnd = dp(10)
+          LinearLayout.LayoutParams(dp(if (inGrid) 32 else 36), dp(if (inGrid) 32 else 36)).apply {
+            marginEnd = dp(8)
           }
       }
 
@@ -753,7 +978,7 @@ class FloatingOverlayService : Service() {
       TextView(this).apply {
         text = cheat.label
         setTextColor(Color.parseColor("#F8FAFC"))
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, if (inGrid) 12f else 13f)
         typeface = Typeface.DEFAULT_BOLD
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
@@ -770,7 +995,7 @@ class FloatingOverlayService : Service() {
       TextView(this).apply {
         text = codeSummary
         setTextColor(if (cheat.isMacro) Color.parseColor("#FFB300") else Color.parseColor("#00E676"))
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
         typeface = Typeface.MONOSPACE
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
@@ -783,9 +1008,9 @@ class FloatingOverlayService : Service() {
       TextView(this).apply {
         text = "TAP"
         setTextColor(Color.parseColor("#00E676"))
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
         typeface = Typeface.DEFAULT_BOLD
-        setPadding(dp(8), dp(4), dp(8), dp(4))
+        setPadding(dp(if (inGrid) 6 else 8), dp(4), dp(if (inGrid) 6 else 8), dp(4))
         background =
           GradientDrawable().apply {
             cornerRadius = dp(8).toFloat()
@@ -798,23 +1023,39 @@ class FloatingOverlayService : Service() {
     card.addView(actionPill)
 
     card.setOnClickListener {
+      if (!isOurImeDefaultSelected()) {
+        Toast.makeText(
+          this@FloatingOverlayService,
+          "Select 'GTA Cheats-YV Keyboard' to activate cheats in game",
+          Toast.LENGTH_SHORT,
+        ).show()
+        runCatching {
+          val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+          imm?.showInputMethodPicker()
+        }
+        return@setOnClickListener
+      }
+
+      if (!ImeBridge.isServiceBound()) {
+        actionPill.text = "WAKE"
+        actionPill.setTextColor(Color.parseColor("#FFB300"))
+        updateDrawerImeStatus()
+        Toast.makeText(
+          this@FloatingOverlayService,
+          "Waking GTA Cheats-YV Keyboard...",
+          Toast.LENGTH_SHORT,
+        ).show()
+        launchQuickImeWarmup()
+        return@setOnClickListener
+      }
+
       serviceScope.launch {
         val settings = repository.settingsFlow.value
-        // Subtle green confirmation pulse
-        val flashBg =
-          GradientDrawable().apply {
-            cornerRadius = dp(12).toFloat()
-            setColor(Color.parseColor("#3300E676"))
-            setStroke(dp(1) + 1, Color.parseColor("#00E676"))
-          }
-        card.background = flashBg
-        actionPill.text = "SENT"
+        actionPill.text = "..."
+        actionPill.setTextColor(Color.parseColor("#38BDF8"))
 
         if (settings.autoMinimizeAfterTap) {
-          delay(85L)
           collapseDrawer()
-          // Wait briefly for WindowManager to restore full game window visibility
-          delay(45L)
         }
 
         val ok =
@@ -833,30 +1074,52 @@ class FloatingOverlayService : Service() {
             )
           }
 
-        if (!ok) {
+        if (settings.autoMinimizeAfterTap) {
+          pulseBubbleFeedback(ok)
+        }
+
+        if (ok) {
           if (!settings.autoMinimizeAfterTap && card.isAttachedToWindow) {
-            actionPill.text = "IME!"
+            val flashBg =
+              GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.parseColor("#3300E676"))
+                setStroke(dp(1) + 1, Color.parseColor("#00E676"))
+              }
+            card.background = flashBg
+            actionPill.text = "SENT"
+            actionPill.setTextColor(Color.parseColor("#00E676"))
+            delay(350L)
+            if (card.isAttachedToWindow) {
+              card.background = normalBg
+              actionPill.text = "TAP"
+              actionPill.setTextColor(Color.parseColor("#00E676"))
+            }
+          }
+        } else {
+          if (!settings.autoMinimizeAfterTap && card.isAttachedToWindow) {
+            actionPill.text = "RETRY"
             actionPill.setTextColor(Color.parseColor("#FFB300"))
             updateDrawerImeStatus()
           }
           val msg =
             ImeBridge.lastDispatchResult.value?.message
-              ?: "Select GTA Cheats-YV Keyboard via 'IME' button"
+              ?: "Unable to reach game input — tap game screen once and retry"
           Toast.makeText(this@FloatingOverlayService, msg, Toast.LENGTH_SHORT).show()
-        }
-
-        if (!settings.autoMinimizeAfterTap && card.isAttachedToWindow) {
-          delay(200L)
-          if (card.isAttachedToWindow) {
-            card.background = normalBg
-            actionPill.text = "TAP"
-            actionPill.setTextColor(Color.parseColor("#00E676"))
-          }
         }
       }
     }
 
     return card
+  }
+
+  private fun launchQuickImeWarmup() {
+    val warmupIntent =
+      Intent(this, MainActivity::class.java).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        putExtra(MainActivity.EXTRA_WARMUP_IME, true)
+      }
+    runCatching { startActivity(warmupIntent) }
   }
 
   private fun iconGlyph(type: CheatIconType): String =

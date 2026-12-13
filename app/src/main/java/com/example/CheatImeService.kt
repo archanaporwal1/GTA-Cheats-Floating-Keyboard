@@ -49,6 +49,12 @@ object ImeBridge {
   private val _isInjectingInGame = MutableStateFlow(false)
   val isInjectingInGame: StateFlow<Boolean> = _isInjectingInGame.asStateFlow()
 
+  private val _isStealthWarmup = MutableStateFlow(false)
+  val isStealthWarmup: StateFlow<Boolean> = _isStealthWarmup.asStateFlow()
+
+  val isStealthActive: Boolean
+    get() = _isInjectingInGame.value || _isStealthWarmup.value
+
   private val _lastDispatchResult = MutableStateFlow<CheatDispatchResult?>(null)
   val lastDispatchResult: StateFlow<CheatDispatchResult?> = _lastDispatchResult.asStateFlow()
 
@@ -57,17 +63,12 @@ object ImeBridge {
 
   internal fun setActiveService(service: CheatImeService?) {
     activeServiceRef = service?.let { WeakReference(it) }
+    _isImeActive.value = service != null
   }
 
   internal fun getActiveService(): CheatImeService? = activeServiceRef?.get()
 
-  /**
-   * Bounces overlay window focus off a transient non-editable View (NOT an EditText)
-   * so Android's WindowManager & InputMethodManagerService re-focus the underlying game
-   * activity and bind InputConnection directly to the game window.
-   */
-  @Volatile
-  var requestFocusHandshake: (suspend () -> Unit)? = null
+  fun isServiceBound(): Boolean = getActiveService() != null
 
   internal fun markImeConnected(connected: Boolean) {
     _isImeActive.value = connected
@@ -77,47 +78,41 @@ object ImeBridge {
     _isInjectingInGame.value = active
   }
 
-  private suspend fun ensureServiceBound(fromOverlay: Boolean): CheatImeService? {
-    getActiveService()?.let { return it }
-    if (fromOverlay) {
-      val handshake = requestFocusHandshake
-      if (handshake != null) {
-        _isInjectingInGame.value = true
-        try {
-          handshake.invoke()
-          repeat(12) {
-            delay(25L)
-            getActiveService()?.let { return it }
-          }
-        } finally {
-          _isInjectingInGame.value = false
-        }
-      }
-    }
-    return getActiveService()
+  fun setStealthWarmup(active: Boolean) {
+    _isStealthWarmup.value = active
   }
+
+  fun hasGameConnection(ownPackage: String): Boolean {
+    val service = getActiveService() ?: return false
+    val ic = service.currentInputConnection ?: return false
+    val pkg = service.currentInputEditorInfo?.packageName
+    return ic != null && pkg != ownPackage
+  }
+
+  fun currentTargetPackage(): String? =
+    getActiveService()?.currentInputEditorInfo?.packageName
 
   suspend fun fireCheatSequence(
     code: String,
-    delayMs: Long = 22L,
+    delayMs: Long = 28L,
     fromOverlay: Boolean = false,
   ): Boolean {
     val clean = CheatRepository.sanitizeCheatCode(code)
     if (clean.isEmpty()) return false
 
     return dispatchMutex.withLock {
-      val service = ensureServiceBound(fromOverlay)
+      val service = getActiveService()
       if (service == null) {
         _lastDispatchResult.value =
           CheatDispatchResult(
             code = clean,
             success = false,
-            message = "Select GTA Cheats-YV Keyboard as active IME first",
+            message = "Keyboard engine sleeping — tap 'WAKE' in menu or open GTA Cheats-YV once",
           )
         return@withLock false
       }
 
-      val result = service.dispatchCheatCode(clean, delayMs.coerceIn(10L, 50L), fromOverlay)
+      val result = service.dispatchCheatCode(clean, delayMs.coerceIn(15L, 60L), fromOverlay)
       _lastDispatchResult.value = result
       result.success
     }
@@ -125,7 +120,7 @@ object ImeBridge {
 
   suspend fun fireMacroSequence(
     codes: List<String>,
-    keyDelayMs: Long = 22L,
+    keyDelayMs: Long = 28L,
     macroGapMs: Long = 150L,
     fromOverlay: Boolean = false,
   ): Boolean {
@@ -133,13 +128,13 @@ object ImeBridge {
     if (cleanList.isEmpty()) return false
 
     return dispatchMutex.withLock {
-      val service = ensureServiceBound(fromOverlay)
+      val service = getActiveService()
       if (service == null) {
         _lastDispatchResult.value =
           CheatDispatchResult(
             code = cleanList.joinToString("+"),
             success = false,
-            message = "Select GTA Cheats-YV Keyboard as active IME first",
+            message = "Keyboard engine sleeping — tap 'WAKE' in menu or open GTA Cheats-YV once",
           )
         return@withLock false
       }
@@ -147,7 +142,7 @@ object ImeBridge {
       var allSucceeded = true
       var lastMessage = ""
       for ((index, singleCode) in cleanList.withIndex()) {
-        val result = service.dispatchCheatCode(singleCode, keyDelayMs.coerceIn(10L, 50L), fromOverlay)
+        val result = service.dispatchCheatCode(singleCode, keyDelayMs.coerceIn(15L, 60L), fromOverlay)
         if (!result.success) allSucceeded = false
         lastMessage = result.message
         if (index < cleanList.lastIndex) {
@@ -184,6 +179,7 @@ class CheatImeService : InputMethodService() {
       ImeBridge.setActiveService(null)
     }
     ImeBridge.setInjectingInGame(false)
+    ImeBridge.setStealthWarmup(false)
     ImeBridge.markImeConnected(false)
     keyboardContainer = null
     super.onDestroy()
@@ -204,7 +200,7 @@ class CheatImeService : InputMethodService() {
   override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
     super.onStartInputView(info, restarting)
     val root = keyboardContainer ?: return
-    if (ImeBridge.isInjectingInGame.value) {
+    if (ImeBridge.isStealthActive) {
       renderStealthGameView(root)
     } else {
       rebuildKeyboardRows(root)
@@ -214,7 +210,7 @@ class CheatImeService : InputMethodService() {
   override fun onEvaluateFullscreenMode(): Boolean = false
 
   override fun onEvaluateInputViewShown(): Boolean {
-    if (ImeBridge.isInjectingInGame.value) {
+    if (ImeBridge.isStealthActive) {
       return true
     }
     return super.onEvaluateInputViewShown()
@@ -222,7 +218,7 @@ class CheatImeService : InputMethodService() {
 
   override fun onComputeInsets(outInsets: Insets) {
     super.onComputeInsets(outInsets)
-    if (ImeBridge.isInjectingInGame.value) {
+    if (ImeBridge.isStealthActive) {
       outInsets.contentTopInsets = outInsets.visibleTopInsets
       outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
       outInsets.touchableRegion.setEmpty()
@@ -242,7 +238,7 @@ class CheatImeService : InputMethodService() {
           )
       }
     keyboardContainer = root
-    if (ImeBridge.isInjectingInGame.value) {
+    if (ImeBridge.isStealthActive) {
       renderStealthGameView(root)
     } else {
       rebuildKeyboardRows(root)
@@ -261,33 +257,18 @@ class CheatImeService : InputMethodService() {
       var ic: InputConnection? = withContext(Dispatchers.Main.immediate) { currentInputConnection }
       var editorInfo: EditorInfo? = withContext(Dispatchers.Main.immediate) { currentInputEditorInfo }
 
-      // Step 1: When fired from the overlay over a game, bounce focus if InputConnection is missing
-      // or still pointing to our own package instead of the underlying game.
-      if (fromOverlay && (ic == null || editorInfo?.packageName == packageName)) {
-        val handshake = ImeBridge.requestFocusHandshake
-        if (handshake != null) {
-          handshake.invoke()
-          repeat(12) {
-            delay(20L)
-            ic = withContext(Dispatchers.Main.immediate) { currentInputConnection }
-            editorInfo = withContext(Dispatchers.Main.immediate) { currentInputEditorInfo }
-            if (ic != null && editorInfo?.packageName != packageName) return@repeat
-          }
-        }
-      }
-
-      // Step 2: If still null (common on some Android 8-13 builds before soft input is requested),
-      // trigger a stealth 1x1 non-touchable show-self request so Android binds the game window.
-      if (ic == null) {
+      // Never add focusable overlay windows over the game (doing so triggers onWindowFocusChanged(false)
+      // and pauses GTA Mobile). If InputConnection is null, request IME binding directly via FLAG_NOT_FOCUSABLE IME window.
+      if (ic == null || (fromOverlay && editorInfo?.packageName == packageName)) {
         triggeredShowSelf = true
         withContext(Dispatchers.Main.immediate) {
           forceShowImeForGame()
         }
-        repeat(10) {
+        repeat(12) {
           delay(25L)
           ic = withContext(Dispatchers.Main.immediate) { currentInputConnection }
           editorInfo = withContext(Dispatchers.Main.immediate) { currentInputEditorInfo }
-          if (ic != null) return@repeat
+          if (ic != null && (!fromOverlay || editorInfo?.packageName != packageName)) return@repeat
         }
       }
 
@@ -298,15 +279,23 @@ class CheatImeService : InputMethodService() {
           code = code,
           success = false,
           message =
-            "Tap the game screen once (or open game's Enter Cheat Code box), then tap cheat again",
+            "Game did not accept keyboard hook yet — tap game screen once (or open 'Enter Cheat Code' box in Definitive Edition) and retry",
+        )
+      }
+
+      if (fromOverlay && targetPkg == packageName) {
+        return CheatDispatchResult(
+          code = code,
+          success = false,
+          message = "Switch into the GTA game window first, then tap cheat",
         )
       }
 
       // Let newly bound InputConnection settle before first key event
-      delay(25L)
+      delay(20L)
 
       val useTextCommit = isRealEditableField(editorInfo)
-      val safeDelay = delayMs.coerceIn(10L, 50L)
+      val safeDelay = delayMs.coerceIn(15L, 60L)
 
       for (ch in code) {
         val activeIc = withContext(Dispatchers.Main.immediate) { currentInputConnection ?: ic }
@@ -319,13 +308,13 @@ class CheatImeService : InputMethodService() {
             }
           if (!committed) {
             charToKeyCode(ch)?.let { keyCode ->
-              sendHeldHardwareKey(activeIc, keyCode, shift = ch in 'A'..'Z')
+              sendHeldHardwareKey(activeIc, keyCode)
             }
           }
           delay(safeDelay)
         } else {
           val keyCode = charToKeyCode(ch) ?: continue
-          sendHeldHardwareKey(activeIc, keyCode, shift = ch in 'A'..'Z')
+          sendHeldHardwareKey(activeIc, keyCode)
           delay(safeDelay)
         }
       }
@@ -349,9 +338,7 @@ class CheatImeService : InputMethodService() {
   private suspend fun sendHeldHardwareKey(
     ic: InputConnection,
     keyCode: Int,
-    shift: Boolean,
   ) {
-    val meta = if (shift) KeyEvent.META_SHIFT_ON else 0
     val downTime = SystemClock.uptimeMillis()
 
     withContext(Dispatchers.Main.immediate) {
@@ -363,7 +350,7 @@ class CheatImeService : InputMethodService() {
           KeyEvent.ACTION_DOWN,
           keyCode,
           0,
-          meta,
+          0,
           KeyCharacterMap.VIRTUAL_KEYBOARD,
           0,
           KeyEvent.FLAG_SOFT_KEYBOARD or KeyEvent.FLAG_KEEP_TOUCH_MODE,
@@ -372,8 +359,8 @@ class CheatImeService : InputMethodService() {
       runCatching { activeIc.sendKeyEvent(downEvent) }
     }
 
-    // Hold key pressed for 15ms so 30fps/60fps game engines reliably detect key down
-    delay(15L)
+    // Hold key pressed for 26ms so 30fps (33.3ms) GTA mobile game loops reliably sample key down
+    delay(26L)
 
     withContext(Dispatchers.Main.immediate) {
       val activeIc = currentInputConnection ?: ic
@@ -385,7 +372,7 @@ class CheatImeService : InputMethodService() {
           KeyEvent.ACTION_UP,
           keyCode,
           0,
-          meta,
+          0,
           KeyCharacterMap.VIRTUAL_KEYBOARD,
           0,
           KeyEvent.FLAG_SOFT_KEYBOARD or KeyEvent.FLAG_KEEP_TOUCH_MODE,

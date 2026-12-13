@@ -45,29 +45,24 @@ class ExampleRobolectricTest {
     val secondRef = CheatRepository.getInstance(context)
     assertSame(repo, secondRef)
 
+    assertEquals(5, GameTitle.entries.size)
     val iii = repo.getBuiltInCheats(GameTitle.GTA_III)
     val vc = repo.getBuiltInCheats(GameTitle.VICE_CITY)
     val sa = repo.getBuiltInCheats(GameTitle.SAN_ANDREAS)
-    val lcs = repo.getBuiltInCheats(GameTitle.LIBERTY_CITY_STORIES)
-    val vcs = repo.getBuiltInCheats(GameTitle.VICE_CITY_STORIES)
     val cw = repo.getBuiltInCheats(GameTitle.CHINATOWN_WARS)
-    val gtav = repo.getBuiltInCheats(GameTitle.GTA_V)
 
     assertEquals(25, iii.size)
     assertEquals(57, vc.size)
-    assertEquals(124, sa.size)
-    assertEquals(24, lcs.size)
-    assertEquals(24, vcs.size)
+    assertEquals(127, sa.size)
     assertEquals(17, cw.size)
-    assertEquals(23, gtav.size)
 
-    val allBuiltInGames = listOf(iii, vc, sa, lcs, vcs, cw, gtav)
+    val allBuiltInGames = listOf(iii, vc, sa, cw)
     allBuiltInGames.forEach { list ->
       assertEquals(list.size, list.map { it.id }.distinct().size)
       assertTrue(list.all { it.code.isNotEmpty() && it.code == CheatRepository.sanitizeCheatCode(it.code) })
     }
 
-    val custom = repo.addCustomCheat("LCS Health", "Test", "ab-12!", CheatCategory.PLAYER)
+    val custom = repo.addCustomCheat("SA Armor", "Test", "ab-12!", CheatCategory.PLAYER)
     assertEquals("AB12", custom.code)
 
     val macro =
@@ -81,7 +76,7 @@ class ExampleRobolectricTest {
     assertEquals(listOf("HESOYAM", "AEZAKMI"), macro.effectiveSequence())
 
     repo.updateSettings { it.copy(keystrokeDelayMs = 99L, bubbleOpacity = 0.1f, isDarkTheme = false) }
-    assertEquals(50L, repo.settingsFlow.value.keystrokeDelayMs)
+    assertEquals(60L, repo.settingsFlow.value.keystrokeDelayMs)
     assertEquals(0.30f, repo.settingsFlow.value.bubbleOpacity, 0.001f)
     assertFalse(repo.settingsFlow.value.isDarkTheme)
 
@@ -122,9 +117,18 @@ class ExampleRobolectricTest {
 
     val controller = Robolectric.buildService(CheatImeService::class.java).create()
     val service = controller.get()
+    assertTrue(ImeBridge.isServiceBound())
+
     val hostFrame = FrameLayout(service)
     val inputView = service.onCreateInputView()
     hostFrame.addView(inputView)
+
+    ImeBridge.setStealthWarmup(true)
+    assertTrue(ImeBridge.isStealthActive)
+    service.onStartInputView(EditorInfo().apply { inputType = InputType.TYPE_CLASS_TEXT }, false)
+    assertTrue(inputView.layoutParams is FrameLayout.LayoutParams)
+    ImeBridge.setStealthWarmup(false)
+    assertFalse(ImeBridge.isStealthActive)
 
     ImeBridge.setInjectingInGame(true)
     service.onStartInputView(EditorInfo().apply { inputType = InputType.TYPE_NULL }, false)
@@ -135,5 +139,6 @@ class ExampleRobolectricTest {
     assertTrue(inputView.layoutParams is FrameLayout.LayoutParams)
 
     controller.destroy()
+    assertFalse(ImeBridge.isServiceBound())
   }
 }

@@ -8,7 +8,10 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.View as AndroidViewWidget
 import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -24,6 +27,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -54,6 +58,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,38 +70,93 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import com.example.ui.theme.GtaCheatsTheme
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
   private val viewModel: MainViewModel by viewModels()
+  private var warmupEditText: EditText? = null
+  private var warmupInProgress = false
+  private var lastWarmupAttemptMs = 0L
+  private var pendingFinishAfterWarmup = false
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
+    if (intent?.getBooleanExtra(EXTRA_WARMUP_IME, false) == true) {
+      pendingFinishAfterWarmup = true
+      viewModel.dismissWelcome()
+    }
+
     setContent {
       val settings by viewModel.settings.collectAsStateWithLifecycle()
       val showWelcome by viewModel.showWelcome.collectAsStateWithLifecycle()
+      val setupStatus by viewModel.setupStatus.collectAsStateWithLifecycle()
 
       GtaCheatsTheme(darkTheme = settings.isDarkTheme) {
         LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
           viewModel.refreshSetupStatus()
         }
 
-        AnimatedContent(
-          targetState = showWelcome,
-          transitionSpec = { fadeIn() togetherWith fadeOut() },
-          label = "welcomeTransition",
-        ) { isWelcome ->
-          if (isWelcome) {
-            WelcomeSplashScreen(onContinue = { viewModel.dismissWelcome() })
-          } else {
-            MainDashboardScaffold(viewModel = viewModel)
+        LaunchedEffect(setupStatus.isImeSelected, setupStatus.isImeBound) {
+          if (setupStatus.isImeSelected && !setupStatus.isImeBound && hasWindowFocus()) {
+            triggerSilentImeWarmup()
           }
         }
+
+        Box(modifier = Modifier.fillMaxSize()) {
+          // 1dp transparent anchor that silently binds CheatImeService before gameplay
+          AndroidView(
+            factory = { ctx ->
+              EditText(ctx).apply {
+                setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                setTextColor(android.graphics.Color.TRANSPARENT)
+                isCursorVisible = false
+                isFocusable = false
+                isFocusableInTouchMode = false
+                alpha = 0f
+                importantForAccessibility = AndroidViewWidget.IMPORTANT_FOR_ACCESSIBILITY_NO
+                layoutParams = FrameLayout.LayoutParams(1, 1)
+              }
+            },
+            update = { editText -> warmupEditText = editText },
+            modifier = Modifier.size(1.dp),
+          )
+
+          AnimatedContent(
+            targetState = showWelcome,
+            transitionSpec = { fadeIn() togetherWith fadeOut() },
+            label = "welcomeTransition",
+          ) { isWelcome ->
+            if (isWelcome) {
+              WelcomeSplashScreen(onContinue = { viewModel.dismissWelcome() })
+            } else {
+              MainDashboardScaffold(
+                viewModel = viewModel,
+                onRequestWarmup = { triggerSilentImeWarmup(force = true) },
+              )
+            }
+          }
+        }
+      }
+    }
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    if (intent.getBooleanExtra(EXTRA_WARMUP_IME, false)) {
+      pendingFinishAfterWarmup = true
+      viewModel.dismissWelcome()
+      if (hasWindowFocus()) {
+        triggerSilentImeWarmup(force = true)
       }
     }
   }
@@ -105,13 +165,76 @@ class MainActivity : ComponentActivity() {
     super.onWindowFocusChanged(hasFocus)
     if (hasFocus) {
       viewModel.refreshSetupStatus()
+      val status = viewModel.setupStatus.value
+      if (status.isImeSelected && (!status.isImeBound || pendingFinishAfterWarmup)) {
+        triggerSilentImeWarmup(force = pendingFinishAfterWarmup)
+      } else if (pendingFinishAfterWarmup) {
+        pendingFinishAfterWarmup = false
+        finish()
+      }
     }
+  }
+
+  private fun triggerSilentImeWarmup(force: Boolean = false) {
+    if (warmupInProgress) return
+    val now = System.currentTimeMillis()
+    if (!force && now - lastWarmupAttemptMs < 1500L) return
+    val anchor = warmupEditText ?: return
+
+    warmupInProgress = true
+    lastWarmupAttemptMs = now
+
+    lifecycleScope.launch {
+      try {
+        if (!ImeBridge.isServiceBound()) {
+          ImeBridge.setStealthWarmup(true)
+          anchor.isFocusable = true
+          anchor.isFocusableInTouchMode = true
+          anchor.requestFocus()
+
+          val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+          imm?.showSoftInput(anchor, 0)
+
+          repeat(20) {
+            delay(30L)
+            if (ImeBridge.isServiceBound()) return@repeat
+          }
+
+          imm?.hideSoftInputFromWindow(anchor.windowToken, 0)
+          anchor.clearFocus()
+          anchor.isFocusable = false
+          anchor.isFocusableInTouchMode = false
+          ImeBridge.setStealthWarmup(false)
+          viewModel.refreshSetupStatus()
+        }
+      } finally {
+        warmupInProgress = false
+        if (pendingFinishAfterWarmup) {
+          pendingFinishAfterWarmup = false
+          if (ImeBridge.isServiceBound()) {
+            Toast.makeText(
+              this@MainActivity,
+              "GTA Cheats-YV Keyboard ready!",
+              Toast.LENGTH_SHORT,
+            ).show()
+          }
+          finish()
+        }
+      }
+    }
+  }
+
+  companion object {
+    const val EXTRA_WARMUP_IME = "in.gtacheats.yourview.EXTRA_WARMUP_IME"
   }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MainDashboardScaffold(viewModel: MainViewModel) {
+private fun MainDashboardScaffold(
+  viewModel: MainViewModel,
+  onRequestWarmup: () -> Unit,
+) {
   val context = LocalContext.current
   val activeTab by viewModel.activeTab.collectAsStateWithLifecycle()
   val setupStatus by viewModel.setupStatus.collectAsStateWithLifecycle()
@@ -140,6 +263,9 @@ private fun MainDashboardScaffold(viewModel: MainViewModel) {
   }
 
   val handleOverlayAction: () -> Unit = {
+    if (setupStatus.isImeSelected && !setupStatus.isImeBound) {
+      onRequestWarmup()
+    }
     if (!Settings.canDrawOverlays(context)) {
       val intent =
         Intent(

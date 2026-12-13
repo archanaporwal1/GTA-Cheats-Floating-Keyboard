@@ -208,7 +208,7 @@ fun WelcomeSplashScreen(onContinue: () -> Unit) {
         )
         Text(
           text =
-            "Supports all 6 GTA classics (III, Vice City, San Andreas, LCS, VCS, Chinatown Wars), GTA V Cloud & Custom Macros on Android 8.0 to 16+ — 100% offline with zero root.",
+            "Built exclusively for GTA Mobile (GTA III, Vice City, San Andreas, Chinatown Wars & Definitive Editions) — 100% offline on Android 8.0 to 16+ with zero root.",
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           textAlign = TextAlign.Center,
@@ -444,9 +444,21 @@ fun DashboardScreen(
           WizardStepRow(
             stepNumber = 2,
             title = "Select GTA Cheats-YV as Active Keyboard",
-            subtitle = "Choose GTA Cheats-YV Keyboard in the system input picker.",
+            subtitle =
+              when {
+                setupStatus.isImeSelected && setupStatus.isImeBound ->
+                  "Active & bound — ready to inject cheats in GTA games without pausing."
+                setupStatus.isImeSelected ->
+                  "Selected — waking keyboard engine..."
+                else -> "Choose GTA Cheats-YV Keyboard in the system input picker."
+              },
             isDone = setupStatus.isImeSelected,
-            actionLabel = if (setupStatus.isImeSelected) "Active" else "Select",
+            actionLabel =
+              when {
+                setupStatus.isImeSelected && setupStatus.isImeBound -> "Ready"
+                setupStatus.isImeSelected -> "Active"
+                else -> "Select"
+              },
             testTag = "wizard_step2_button",
             onClick = onOpenImePicker,
           )
@@ -606,8 +618,8 @@ fun DashboardScreen(
             Slider(
               value = settings.keystrokeDelayMs.toFloat(),
               onValueChange = { onKeystrokeDelayChange(it.roundToInt().toLong()) },
-              valueRange = 10f..50f,
-              steps = 7,
+              valueRange = 12f..60f,
+              steps = 11,
               modifier = Modifier.testTag("keystroke_speed_slider"),
               colors =
                 SliderDefaults.colors(
@@ -616,7 +628,7 @@ fun DashboardScreen(
                 ),
             )
             Text(
-              text = "Recommended: 15ms–25ms so classic GTA engines never drop characters.",
+              text = "Recommended: 22ms–30ms so mobile GTA engines never drop characters.",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -790,10 +802,7 @@ fun CheatsAndMacrosScreen(
         GameTitle.GTA_III -> CheatRepository.gta3Cheats
         GameTitle.VICE_CITY -> CheatRepository.viceCityCheats
         GameTitle.SAN_ANDREAS -> CheatRepository.sanAndreasCheats
-        GameTitle.LIBERTY_CITY_STORIES -> CheatRepository.lcsCheats
-        GameTitle.VICE_CITY_STORIES -> CheatRepository.vcsCheats
         GameTitle.CHINATOWN_WARS -> CheatRepository.chinatownWarsCheats
-        GameTitle.GTA_V -> CheatRepository.gtaVCheats
         GameTitle.CUSTOM -> customCheats
       }
     }
@@ -841,7 +850,7 @@ fun CheatsAndMacrosScreen(
         Column(modifier = Modifier.weight(1f)) {
           Text("Cheat Vault & Macros (${cheats.size})", style = MaterialTheme.typography.titleLarge)
           Text(
-            text = "All 6 GTA games, GTA V & code variations • Tap any card to test",
+            text = "Mobile GTA Classics & Definitive Editions • Tap any card to test",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )

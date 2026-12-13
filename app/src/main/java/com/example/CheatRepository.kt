@@ -10,17 +10,14 @@ import org.json.JSONObject
 import java.util.UUID
 
 enum class GameTitle(val id: String, val displayName: String, val shortLabel: String) {
-  GTA_III("gta3", "GTA III", "GTA III"),
-  VICE_CITY("vc", "GTA: Vice City", "Vice City"),
-  SAN_ANDREAS("sa", "GTA: San Andreas", "San Andreas"),
-  LIBERTY_CITY_STORIES("lcs", "GTA: Liberty City Stories", "LCS"),
-  VICE_CITY_STORIES("vcs", "GTA: Vice City Stories", "VCS"),
-  CHINATOWN_WARS("cw", "GTA: Chinatown Wars", "Chinatown"),
-  GTA_V("gtav", "GTA V (PC / Cloud)", "GTA V"),
+  GTA_III("gta3", "GTA III (Mobile)", "GTA III"),
+  VICE_CITY("vc", "GTA: Vice City (Mobile)", "Vice City"),
+  SAN_ANDREAS("sa", "GTA: San Andreas (Mobile)", "San Andreas"),
+  CHINATOWN_WARS("cw", "GTA: Chinatown Wars (Mobile)", "Chinatown Wars"),
   CUSTOM("custom", "Custom & Macros", "Custom");
 
   companion object {
-    fun fromId(id: String): GameTitle = entries.firstOrNull { it.id == id } ?: GTA_III
+    fun fromId(id: String): GameTitle = entries.firstOrNull { it.id == id } ?: SAN_ANDREAS
   }
 }
 
@@ -86,7 +83,7 @@ data class CheatEntry(
 }
 
 data class UserSettings(
-  val keystrokeDelayMs: Long = 22L,
+  val keystrokeDelayMs: Long = 25L,
   val bubbleOpacity: Float = 0.90f,
   val autoMinimizeAfterTap: Boolean = true,
   val isDarkTheme: Boolean = true,
@@ -115,10 +112,7 @@ class CheatRepository(context: Context) {
       GameTitle.GTA_III -> gta3Cheats
       GameTitle.VICE_CITY -> viceCityCheats
       GameTitle.SAN_ANDREAS -> sanAndreasCheats
-      GameTitle.LIBERTY_CITY_STORIES -> lcsCheats
-      GameTitle.VICE_CITY_STORIES -> vcsCheats
       GameTitle.CHINATOWN_WARS -> chinatownWarsCheats
-      GameTitle.GTA_V -> gtaVCheats
       GameTitle.CUSTOM -> emptyList()
     }
 
@@ -203,7 +197,7 @@ class CheatRepository(context: Context) {
     val next = transform(_settingsFlow.value)
     val clamped =
       next.copy(
-        keystrokeDelayMs = next.keystrokeDelayMs.coerceIn(10L, 50L),
+        keystrokeDelayMs = next.keystrokeDelayMs.coerceIn(12L, 60L),
         bubbleOpacity = next.bubbleOpacity.coerceIn(0.30f, 1.0f),
       )
     _settingsFlow.value = clamped
@@ -330,7 +324,7 @@ class CheatRepository(context: Context) {
 
   private fun loadSettings(): UserSettings {
     return UserSettings(
-      keystrokeDelayMs = prefs.getLong(KEY_DELAY_MS, 22L).coerceIn(10L, 50L),
+      keystrokeDelayMs = prefs.getLong(KEY_DELAY_MS, 25L).coerceIn(12L, 60L),
       bubbleOpacity = prefs.getFloat(KEY_OPACITY, 0.90f).coerceIn(0.30f, 1.0f),
       autoMinimizeAfterTap = prefs.getBoolean(KEY_AUTO_MINIMIZE, true),
       isDarkTheme = prefs.getBoolean(KEY_DARK_THEME, true),
@@ -476,6 +470,8 @@ class CheatRepository(context: Context) {
         CheatEntry("sa_inf_oxygen", GameTitle.SAN_ANDREAS, CheatCategory.PLAYER, "Infinite Oxygen", "Unlimited underwater lung capacity", "CVWKXAM", CheatIconType.POWER, "Classic & Definitive"),
         CheatEntry("sa_inf_oxygen_alt", GameTitle.SAN_ANDREAS, CheatCategory.PLAYER, "Infinite Oxygen (Phrase)", "Alternate phrase variation for Infinite Oxygen", "MANFROMATLANTIS", CheatIconType.POWER, "Alt Phrase"),
         CheatEntry("sa_inf_sprint", GameTitle.SAN_ANDREAS, CheatCategory.PLAYER, "Infinite Sprint", "Unlimited stamina while sprinting", "VKYPQCF", CheatIconType.POWER, "Classic & Definitive"),
+        CheatEntry("sa_adrenaline", GameTitle.SAN_ANDREAS, CheatCategory.PLAYER, "Adrenaline Mode", "Slows action & boosts strength briefly", "ANOSEONGLASS", CheatIconType.TIME_SLOW, "Classic & Definitive"),
+        CheatEntry("sa_adrenaline_hash", GameTitle.SAN_ANDREAS, CheatCategory.PLAYER, "Adrenaline Mode (Short Hash)", "Original hash code variation for Adrenaline", "MUNASEF", CheatIconType.TIME_SLOW, "Short Hash"),
         CheatEntry("sa_never_hungry", GameTitle.SAN_ANDREAS, CheatCategory.PLAYER, "Never Hungry", "Disables CJ's hunger depletion", "AEDUWNV", CheatIconType.POWER, "Classic & Definitive"),
         CheatEntry("sa_super_punch", GameTitle.SAN_ANDREAS, CheatCategory.PLAYER, "Super Punch", "Extreme melee knockout power", "IAVENJQ", CheatIconType.POWER, "Classic & Definitive"),
         CheatEntry("sa_super_punch_alt", GameTitle.SAN_ANDREAS, CheatCategory.PLAYER, "Super Punch (Phrase)", "Alternate phrase variation for Super Punch", "STINGLIKEABEE", CheatIconType.POWER, "Alt Phrase"),
@@ -530,6 +526,7 @@ class CheatRepository(context: Context) {
         CheatEntry("sa_monster", GameTitle.SAN_ANDREAS, CheatCategory.VEHICLES, "Spawn Monster Truck", "Spawns oversized monster truck", "AGBDLCID", CheatIconType.TANK, "Classic & Definitive"),
         CheatEntry("sa_monster_alt", GameTitle.SAN_ANDREAS, CheatCategory.VEHICLES, "Spawn Monster Truck (Phrase)", "Alternate phrase variation for Monster Truck", "MONSTERMASH", CheatIconType.TANK, "Alt Phrase"),
         CheatEntry("sa_quad", GameTitle.SAN_ANDREAS, CheatCategory.VEHICLES, "Spawn Quadbike", "Spawns off-road ATV quad", "FOURWHEELFUN", CheatIconType.HANDLING, "Classic & Definitive"),
+        CheatEntry("sa_quad_hash", GameTitle.SAN_ANDREAS, CheatCategory.VEHICLES, "Spawn Quadbike (Short Hash)", "Original hash code variation for Quadbike", "AKJJYGLC", CheatIconType.HANDLING, "Short Hash"),
         CheatEntry("sa_dozer", GameTitle.SAN_ANDREAS, CheatCategory.VEHICLES, "Spawn Bulldozer", "Spawns heavy construction dozer", "EEGCYXT", CheatIconType.TANK, "Classic & Definitive"),
         CheatEntry("sa_dozer_alt", GameTitle.SAN_ANDREAS, CheatCategory.VEHICLES, "Spawn Bulldozer (Phrase)", "Alternate phrase variation for Bulldozer", "ITSALLBULL", CheatIconType.TANK, "Alt Phrase"),
         CheatEntry("sa_rancher", GameTitle.SAN_ANDREAS, CheatCategory.VEHICLES, "Spawn Rancher", "Spawns 4x4 Rancher SUV", "JQNTDMH", CheatIconType.HANDLING, "Classic & Definitive"),
@@ -605,112 +602,26 @@ class CheatRepository(context: Context) {
         CheatEntry("sa_funhouse_hash", GameTitle.SAN_ANDREAS, CheatCategory.WORLD, "Funhouse Theme (Short Hash)", "Original hash code variation for Funhouse Theme", "PRIEBJ", CheatIconType.POWER, "Short Hash"),
       )
 
-    // 4. GTA: Liberty City Stories (Mobile / PSP / Emulator Keyboard Presets — 24 cheats)
-    val lcsCheats: List<CheatEntry> =
-      listOf(
-        CheatEntry("lcs_health", GameTitle.LIBERTY_CITY_STORIES, CheatCategory.PLAYER, "Full Health", "PSP/Mobile: L1, R1, X, L1, R1, Square, L1, R1", "LCSHEALTH", CheatIconType.HEALTH, "Mobile / PSP"),
-        CheatEntry("lcs_armor", GameTitle.LIBERTY_CITY_STORIES, CheatCategory.PLAYER, "Full Armor", "PSP/Mobile: L1, R1, Circle, L1, R1, X, L1, R1", "LCSARMOR", CheatIconType.ARMOR, "Mobile / PSP"),
-        CheatEntry("lcs_money", GameTitle.LIBERTY_CITY_STORIES, CheatCategory.PLAYER, "+$250,000 Cash", "PSP/Mobile: L1, R1, Triangle, L1, R1, Circle, L1, R1", "LCSCASH", CheatIconType.MONEY, "Mobile / PSP"),
-        CheatEntry("lcs_suicide", GameTitle.LIBERTY_CITY_STORIES, CheatCategory.PLAYER, "Commit Suicide", "PSP/Mobile: L1, Down, Left, R1, X, Circle, Up, Triangle", "LCSWASTED", CheatIconType.EXPLOSION, "Mobile / PSP"),
-        CheatEntry("lcs_weapons1", GameTitle.LIBERTY_CITY_STORIES, CheatCategory.WEAPONS, "Weapons Set 1", "PSP/Mobile: Up, Square, Square, Down, Left, Square, Square, Right", "LCSWEAPONS1", CheatIconType.WEAPONS, "Mobile / PSP"),
-        CheatEntry("lcs_weapons2", GameTitle.LIBERTY_CITY_STORIES, CheatCategory.WEAPONS, "Weapons Set 2", "PSP/Mobile: Up, Circle, Circle, Down, Left, Circle, Circle, Right", "LCSWEAPONS2", CheatIconType.WEAPONS, "Mobile / PSP"),
-        CheatEntry("lcs_weapons3", GameTitle.LIBERTY_CITY_STORIES, CheatCategory.WEAPONS, "Weapons Set 3", "PSP/Mobile: Up, X, X, Down, Left, X, X, Right", "LCSWEAPONS3", CheatIconType.WEAPONS, "Mobile / PSP"),
-        CheatEntry("lcs_wanted_clear", GameTitle.LIBERTY_CITY_STORIES, CheatCategory.WANTED, "Clear Wanted Level", "PSP/Mobile: L1, L1, Triangle, R1, R1, X, Square, Circle", "LCSNOCOPS", CheatIconType.POLICE_DOWN, "Mobile / PSP"),
-        CheatEntry("lcs_wanted_up", GameTitle.LIBERTY_CITY_STORIES, CheatCategory.WANTED, "Raise Wanted Level", "PSP/Mobile: L1, R1, Square, L1, R1, Triangle, L1, R1", "LCSMORESARS", CheatIconType.POLICE_UP, "Mobile / PSP"),
-        CheatEntry("lcs_tank", GameTitle.LIBERTY_CITY_STORIES, CheatCategory.VEHICLES, "Spawn Rhino Tank", "PSP/Mobile: L1, L1, Left, L1, L1, Right, Triangle, Circle", "LCSTANK", CheatIconType.TANK, "Mobile / PSP"),
-        CheatEntry("lcs_trash", GameTitle.LIBERTY_CITY_STORIES, CheatCategory.VEHICLES, "Spawn Trashmaster", "PSP/Mobile: Triangle, Circle, Down, Triangle, Circle, Up, L1, L1", "LCSTRASH", CheatIconType.TANK, "Mobile / PSP"),
-        CheatEntry("lcs_bang", GameTitle.LIBERTY_CITY_STORIES, CheatCategory.VEHICLES, "Destroy All Cars", "PSP/Mobile: L1, L1, Left, L1, L1, Right, X, Square", "LCSBANG", CheatIconType.EXPLOSION, "Mobile / PSP"),
-        CheatEntry("lcs_water", GameTitle.LIBERTY_CITY_STORIES, CheatCategory.VEHICLES, "Drive on Water", "PSP/Mobile: Circle, X, Down, Circle, X, Up, L1, L1", "LCSWATER", CheatIconType.WATER_CAR, "Mobile / PSP"),
-        CheatEntry("lcs_traction", GameTitle.LIBERTY_CITY_STORIES, CheatCategory.VEHICLES, "Perfect Traction", "PSP/Mobile: L1, Up, Left, R1, Triangle, Circle, Down, X", "LCSGRIP", CheatIconType.HANDLING, "Mobile / PSP"),
-        CheatEntry("lcs_chrome", GameTitle.LIBERTY_CITY_STORIES, CheatCategory.VEHICLES, "Chrome Cars", "PSP/Mobile: Triangle, R1, L1, Down, Down, R1, R1, Triangle", "LCSCHROME", CheatIconType.HANDLING, "Mobile / PSP"),
-        CheatEntry("lcs_black", GameTitle.LIBERTY_CITY_STORIES, CheatCategory.VEHICLES, "Black Cars", "PSP/Mobile: Circle, Circle, R1, Triangle, Triangle, L1, Square, Square", "LCSBLACK", CheatIconType.HANDLING, "Mobile / PSP"),
-        CheatEntry("lcs_white", GameTitle.LIBERTY_CITY_STORIES, CheatCategory.VEHICLES, "White Cars", "PSP/Mobile: X, X, R1, Circle, Circle, L1, Triangle, Triangle", "LCSWHITE", CheatIconType.HANDLING, "Mobile / PSP"),
-        CheatEntry("lcs_greenlight", GameTitle.LIBERTY_CITY_STORIES, CheatCategory.WORLD, "All Green Lights", "PSP/Mobile: Triangle, Triangle, R1, Square, Square, L1, X, X", "LCSGREEN", CheatIconType.TIME_FAST, "Mobile / PSP"),
-        CheatEntry("lcs_sunny", GameTitle.LIBERTY_CITY_STORIES, CheatCategory.WORLD, "Sunny Weather", "PSP/Mobile: L1, L1, Circle, R1, R1, Square, Triangle, X", "LCSSUNNY", CheatIconType.WEATHER_SUN, "Mobile / PSP"),
-        CheatEntry("lcs_rain", GameTitle.LIBERTY_CITY_STORIES, CheatCategory.WORLD, "Rainy Weather", "PSP/Mobile: Up, Down, Circle, Up, Down, Square, L1, R1", "LCSRAIN", CheatIconType.WEATHER_RAIN, "Mobile / PSP"),
-        CheatEntry("lcs_fog", GameTitle.LIBERTY_CITY_STORIES, CheatCategory.WORLD, "Foggy Weather", "PSP/Mobile: Up, Down, Triangle, Up, Down, X, L1, R1", "LCSFOG", CheatIconType.WEATHER_RAIN, "Mobile / PSP"),
-        CheatEntry("lcs_fast_clock", GameTitle.LIBERTY_CITY_STORIES, CheatCategory.WORLD, "Faster Clock", "PSP/Mobile: L1, L1, Left, L1, L1, Right, Circle, X", "LCSCLOCK", CheatIconType.TIME_FAST, "Mobile / PSP"),
-        CheatEntry("lcs_slow_mo", GameTitle.LIBERTY_CITY_STORIES, CheatCategory.WORLD, "Slow Motion", "PSP/Mobile: R1, Triangle, X, R1, Square, Circle, Left, Right", "LCSSLOW", CheatIconType.TIME_SLOW, "Mobile / PSP"),
-        CheatEntry("lcs_riot", GameTitle.LIBERTY_CITY_STORIES, CheatCategory.WORLD, "Pedestrian Riot", "PSP/Mobile: L1, L1, R1, L1, L1, R1, Left, Square", "LCSRIOT", CheatIconType.EXPLOSION, "Mobile / PSP"),
-      )
-
-    // 5. GTA: Vice City Stories (PSP / Mobile Emulator Presets — 24 cheats)
-    val vcsCheats: List<CheatEntry> =
-      listOf(
-        CheatEntry("vcs_health", GameTitle.VICE_CITY_STORIES, CheatCategory.PLAYER, "Full Health", "PSP: Up, Down, Left, Right, Circle, Circle, L1, R1", "VCSHEALTH", CheatIconType.HEALTH, "PSP / Mobile"),
-        CheatEntry("vcs_armor", GameTitle.VICE_CITY_STORIES, CheatCategory.PLAYER, "Full Armor", "PSP: Up, Down, Left, Right, Square, Square, L1, R1", "VCSARMOR", CheatIconType.ARMOR, "PSP / Mobile"),
-        CheatEntry("vcs_money", GameTitle.VICE_CITY_STORIES, CheatCategory.PLAYER, "+$250,000 Cash", "PSP: Up, Down, Left, Right, X, X, L1, R1", "VCSCASH", CheatIconType.MONEY, "PSP / Mobile"),
-        CheatEntry("vcs_suicide", GameTitle.VICE_CITY_STORIES, CheatCategory.PLAYER, "Commit Suicide", "PSP: Right, Right, Circle, Circle, L1, R1, Down, X", "VCSWASTED", CheatIconType.EXPLOSION, "PSP / Mobile"),
-        CheatEntry("vcs_magnet", GameTitle.VICE_CITY_STORIES, CheatCategory.PLAYER, "Attract Peds / Guys", "PSP: Down, Up, Right, L1, L1, Square, Up, L1", "VCSMAGNET", CheatIconType.HEALTH, "PSP / Mobile"),
-        CheatEntry("vcs_weapons1", GameTitle.VICE_CITY_STORIES, CheatCategory.WEAPONS, "Weapons Pack 1", "PSP: Left, Right, X, Up, Down, Square, Left, Right", "VCSWEAPONS1", CheatIconType.WEAPONS, "PSP / Mobile"),
-        CheatEntry("vcs_weapons2", GameTitle.VICE_CITY_STORIES, CheatCategory.WEAPONS, "Weapons Pack 2", "PSP: Left, Right, Square, Up, Down, Triangle, Left, Right", "VCSWEAPONS2", CheatIconType.WEAPONS, "PSP / Mobile"),
-        CheatEntry("vcs_weapons3", GameTitle.VICE_CITY_STORIES, CheatCategory.WEAPONS, "Weapons Pack 3", "PSP: Left, Right, Triangle, Up, Down, Circle, Left, Right", "VCSWEAPONS3", CheatIconType.WEAPONS, "PSP / Mobile"),
-        CheatEntry("vcs_wanted_clear", GameTitle.VICE_CITY_STORIES, CheatCategory.WANTED, "Clear Wanted Level", "PSP: Up, Right, Triangle, Triangle, Down, Left, X, X", "VCSNOCOPS", CheatIconType.POLICE_DOWN, "PSP / Mobile"),
-        CheatEntry("vcs_wanted_up", GameTitle.VICE_CITY_STORIES, CheatCategory.WANTED, "Raise Wanted Level", "PSP: Up, Right, Square, Square, Down, Left, Circle, Circle", "VCSMORECOPS", CheatIconType.POLICE_UP, "PSP / Mobile"),
-        CheatEntry("vcs_never_wanted", GameTitle.VICE_CITY_STORIES, CheatCategory.WANTED, "Never Wanted", "PSP: Up, Right, Triangle, Triangle, Down, Left, Circle, Circle", "VCSFREE", CheatIconType.POLICE_DOWN, "PSP / Mobile"),
-        CheatEntry("vcs_tank", GameTitle.VICE_CITY_STORIES, CheatCategory.VEHICLES, "Spawn Rhino Tank", "PSP: Up, L1, Down, R1, Left, L1, Right, R1", "VCSTANK", CheatIconType.TANK, "PSP / Mobile"),
-        CheatEntry("vcs_trash", GameTitle.VICE_CITY_STORIES, CheatCategory.VEHICLES, "Spawn Trashmaster", "PSP: Down, Up, Right, Triangle, L1, Triangle, L1, Triangle", "VCSTRASH", CheatIconType.TANK, "PSP / Mobile"),
-        CheatEntry("vcs_bang", GameTitle.VICE_CITY_STORIES, CheatCategory.VEHICLES, "Destroy All Cars", "PSP: L1, R1, R1, Left, Right, Square, Down, R1", "VCSBANG", CheatIconType.EXPLOSION, "PSP / Mobile"),
-        CheatEntry("vcs_traction", GameTitle.VICE_CITY_STORIES, CheatCategory.VEHICLES, "Perfect Traction", "PSP: Down, Left, Up, L1, R1, Triangle, Circle, X", "VCSGRIP", CheatIconType.HANDLING, "PSP / Mobile"),
-        CheatEntry("vcs_chrome", GameTitle.VICE_CITY_STORIES, CheatCategory.VEHICLES, "Chrome Cars", "PSP: Right, Up, Left, Down, Triangle, Triangle, L1, R1", "VCSCHROME", CheatIconType.HANDLING, "PSP / Mobile"),
-        CheatEntry("vcs_black", GameTitle.VICE_CITY_STORIES, CheatCategory.VEHICLES, "Black Cars", "PSP: L1, R1, L1, R1, Left, Circle, Up, X", "VCSBLACK", CheatIconType.HANDLING, "PSP / Mobile"),
-        CheatEntry("vcs_sunny", GameTitle.VICE_CITY_STORIES, CheatCategory.WORLD, "Sunny Weather", "PSP: Left, Down, R1, L1, Right, Up, Left, Circle", "VCSSUNNY", CheatIconType.WEATHER_SUN, "PSP / Mobile"),
-        CheatEntry("vcs_clear", GameTitle.VICE_CITY_STORIES, CheatCategory.WORLD, "Clear Weather", "PSP: Left, Down, R1, L1, Right, Up, Left, X", "VCSCLEAR", CheatIconType.WEATHER_SUN, "PSP / Mobile"),
-        CheatEntry("vcs_rain", GameTitle.VICE_CITY_STORIES, CheatCategory.WORLD, "Rainy Weather", "PSP: Left, Down, L1, R1, Right, Up, Left, Triangle", "VCSRAIN", CheatIconType.WEATHER_RAIN, "PSP / Mobile"),
-        CheatEntry("vcs_fog", GameTitle.VICE_CITY_STORIES, CheatCategory.WORLD, "Foggy Weather", "PSP: Left, Down, Triangle, X, Right, Up, Left, L1", "VCSFOG", CheatIconType.WEATHER_RAIN, "PSP / Mobile"),
-        CheatEntry("vcs_fast_clock", GameTitle.VICE_CITY_STORIES, CheatCategory.WORLD, "Faster Clock", "PSP: R1, L1, L1, Down, Up, X, Down, L1", "VCSCLOCK", CheatIconType.TIME_FAST, "PSP / Mobile"),
-        CheatEntry("vcs_slow_mo", GameTitle.VICE_CITY_STORIES, CheatCategory.WORLD, "Slow Motion", "PSP: Left, Left, Circle, Circle, Down, Up, Triangle, X", "VCSSLOW", CheatIconType.TIME_SLOW, "PSP / Mobile"),
-        CheatEntry("vcs_riot", GameTitle.VICE_CITY_STORIES, CheatCategory.WORLD, "Pedestrian Riot", "PSP: R1, L1, L1, Down, Left, Circle, Down, L1", "VCSRIOT", CheatIconType.EXPLOSION, "PSP / Mobile"),
-      )
-
-    // 6. GTA: Chinatown Wars (Android / DS / PSP Replay Board Codes — 17 cheats)
+    // 4. GTA: Chinatown Wars (Android Mobile Replay Board Codes — 17 cheats)
     val chinatownWarsCheats: List<CheatEntry> =
       listOf(
-        CheatEntry("cw_health", GameTitle.CHINATOWN_WARS, CheatCategory.PLAYER, "Full Health", "Restores Huang Lee's health to 100%", "LIFEUP", CheatIconType.HEALTH, "Replay / Mobile"),
-        CheatEntry("cw_armor", GameTitle.CHINATOWN_WARS, CheatCategory.PLAYER, "Full Armor", "Grants full protective body armor", "SHELLY", CheatIconType.ARMOR, "Replay / Mobile"),
-        CheatEntry("cw_cash", GameTitle.CHINATOWN_WARS, CheatCategory.PLAYER, "+$10,000 Cash", "Adds $10,000 to Huang's balance", "CASHIN", CheatIconType.MONEY, "Replay / Mobile"),
-        CheatEntry("cw_weapons1", GameTitle.CHINATOWN_WARS, CheatCategory.WEAPONS, "Weapons Tier 1", "Grenade, Nightstick, Pistol, Minigun, Assault, SMG", "LOADOA", CheatIconType.WEAPONS, "Replay / Mobile"),
-        CheatEntry("cw_weapons2", GameTitle.CHINATOWN_WARS, CheatCategory.WEAPONS, "Weapons Tier 2", "Molotov, Taser, Dual Pistols, Flamethrower, Carbine", "LOADOB", CheatIconType.WEAPONS, "Replay / Mobile"),
-        CheatEntry("cw_weapons3", GameTitle.CHINATOWN_WARS, CheatCategory.WEAPONS, "Weapons Tier 3", "Mine, Chainsaw, Revolver, Flamethrower, Carbine", "LOADOC", CheatIconType.WEAPONS, "Replay / Mobile"),
-        CheatEntry("cw_weapons4", GameTitle.CHINATOWN_WARS, CheatCategory.WEAPONS, "Weapons Tier 4", "Flashbang, Bat, Pistol, RPG, Carbine, Shotgun", "LOADOD", CheatIconType.WEAPONS, "Replay / Mobile"),
-        CheatEntry("cw_boomcan", GameTitle.CHINATOWN_WARS, CheatCategory.WEAPONS, "Explosive Pistol", "Turns Desert Eagle / pistols into explosive rounds", "BOOMCAN", CheatIconType.EXPLOSION, "Replay / Mobile"),
-        CheatEntry("cw_copout", GameTitle.CHINATOWN_WARS, CheatCategory.WANTED, "Lower Wanted Level", "Reduces police wanted rating by 1 star", "COPOUT", CheatIconType.POLICE_DOWN, "Replay / Mobile"),
-        CheatEntry("cw_copin", GameTitle.CHINATOWN_WARS, CheatCategory.WANTED, "Raise Wanted Level", "Increases police wanted rating by 1 star", "COPIN", CheatIconType.POLICE_UP, "Replay / Mobile"),
-        CheatEntry("cw_sunny", GameTitle.CHINATOWN_WARS, CheatCategory.WORLD, "Extra Sunny Weather", "Clears sky to intense bright sunlight", "TEMPTR", CheatIconType.WEATHER_SUN, "Replay / Mobile"),
-        CheatEntry("cw_shiny", GameTitle.CHINATOWN_WARS, CheatCategory.WORLD, "Nice Clear Weather", "Switches weather to clear daylight", "SHINY", CheatIconType.WEATHER_SUN, "Replay / Mobile"),
-        CheatEntry("cw_cloudy", GameTitle.CHINATOWN_WARS, CheatCategory.WORLD, "Cloudy Weather", "Overcast Liberty City sky", "CLOUDY", CheatIconType.WEATHER_RAIN, "Replay / Mobile"),
-        CheatEntry("cw_rainy", GameTitle.CHINATOWN_WARS, CheatCategory.WORLD, "Rainy Weather", "Heavy rainstorm across city", "RAINY", CheatIconType.WEATHER_RAIN, "Replay / Mobile"),
-        CheatEntry("cw_drizzle", GameTitle.CHINATOWN_WARS, CheatCategory.WORLD, "Drizzle / Storm", "Light rain & storm clouds", "DRIZZLE", CheatIconType.WEATHER_RAIN, "Replay / Mobile"),
-        CheatEntry("cw_foggy", GameTitle.CHINATOWN_WARS, CheatCategory.WORLD, "Foggy Weather", "Dense street fog", "FOGGY", CheatIconType.WEATHER_RAIN, "Replay / Mobile"),
-        CheatEntry("cw_hurricn", GameTitle.CHINATOWN_WARS, CheatCategory.WORLD, "Hurricane Weather", "Extreme storm wind and heavy rain", "HURRICN", CheatIconType.WEATHER_RAIN, "Replay / Mobile"),
-      )
-
-    // 7. GTA V (PC / Cloud Play / Remote Keyboard Codes — 23 cheats)
-    val gtaVCheats: List<CheatEntry> =
-      listOf(
-        CheatEntry("gtav_turtle", GameTitle.GTA_V, CheatCategory.PLAYER, "Max Health & Armor", "Restores 100% health, armor & vehicle health", "TURTLE", CheatIconType.HEALTH, "PC / Cloud Play"),
-        CheatEntry("gtav_invincible", GameTitle.GTA_V, CheatCategory.PLAYER, "Invincibility (5 Min)", "5 minutes of complete invulnerability", "PAINKILLER", CheatIconType.ARMOR, "PC / Cloud Play"),
-        CheatEntry("gtav_ability", GameTitle.GTA_V, CheatCategory.PLAYER, "Recharge Special Ability", "Instantly refills character special meter", "POWERUP", CheatIconType.POWER, "PC / Cloud Play"),
-        CheatEntry("gtav_run", GameTitle.GTA_V, CheatCategory.PLAYER, "Fast Run", "Boosts sprinting speed", "CATCHME", CheatIconType.TIME_FAST, "PC / Cloud Play"),
-        CheatEntry("gtav_swim", GameTitle.GTA_V, CheatCategory.PLAYER, "Fast Swim", "Boosts underwater swimming speed", "GOTGILLS", CheatIconType.WATER_CAR, "PC / Cloud Play"),
-        CheatEntry("gtav_jump", GameTitle.GTA_V, CheatCategory.PLAYER, "Super Jump", "Massive leaping height", "HOPTOIT", CheatIconType.POWER, "PC / Cloud Play"),
-        CheatEntry("gtav_punch", GameTitle.GTA_V, CheatCategory.PLAYER, "Explosive Melee", "Melees detonate on impact", "HOTHANDS", CheatIconType.EXPLOSION, "PC / Cloud Play"),
-        CheatEntry("gtav_weapons", GameTitle.GTA_V, CheatCategory.WEAPONS, "Give All Weapons", "Grants full GTA V arsenal & ammo", "TOOLUP", CheatIconType.WEAPONS, "PC / Cloud Play"),
-        CheatEntry("gtav_fire_ammo", GameTitle.GTA_V, CheatCategory.WEAPONS, "Flaming Bullets", "Shots ignite targets on hit", "INCENDIARY", CheatIconType.WEAPONS, "PC / Cloud Play"),
-        CheatEntry("gtav_deadeye", GameTitle.GTA_V, CheatCategory.WEAPONS, "Slow-Mo Aiming", "Slows time while aiming weapons", "DEADEYE", CheatIconType.TIME_SLOW, "PC / Cloud Play"),
-        CheatEntry("gtav_lower_wanted", GameTitle.GTA_V, CheatCategory.WANTED, "Lower Wanted Level", "Reduces police wanted stars by 1", "LAWYERUP", CheatIconType.POLICE_DOWN, "PC / Cloud Play"),
-        CheatEntry("gtav_raise_wanted", GameTitle.GTA_V, CheatCategory.WANTED, "Raise Wanted Level", "Adds 1 star to police wanted level", "FUGITIVE", CheatIconType.POLICE_UP, "PC / Cloud Play"),
-        CheatEntry("gtav_buzzard", GameTitle.GTA_V, CheatCategory.VEHICLES, "Spawn Buzzard Chopper", "Spawns armed Buzzard attack helicopter", "BUZZOFF", CheatIconType.JET, "PC / Cloud Play"),
-        CheatEntry("gtav_comet", GameTitle.GTA_V, CheatCategory.VEHICLES, "Spawn Comet Sports Car", "Spawns Pfister Comet coupe", "COMET", CheatIconType.FLYING_CAR, "PC / Cloud Play"),
-        CheatEntry("gtav_rapidgt", GameTitle.GTA_V, CheatCategory.VEHICLES, "Spawn Rapid GT", "Spawns Dewbauchee Rapid GT", "RAPIDGT", CheatIconType.FLYING_CAR, "PC / Cloud Play"),
-        CheatEntry("gtav_trash", GameTitle.GTA_V, CheatCategory.VEHICLES, "Spawn Trashmaster", "Spawns heavy garbage truck", "TRASHED", CheatIconType.TANK, "PC / Cloud Play"),
-        CheatEntry("gtav_stunt", GameTitle.GTA_V, CheatCategory.VEHICLES, "Spawn Stunt Plane", "Spawns Mallard stunt airplane", "BARNSTORM", CheatIconType.JET, "PC / Cloud Play"),
-        CheatEntry("gtav_parachute", GameTitle.GTA_V, CheatCategory.VEHICLES, "Give Parachute", "Equips parachute pack", "SKYDIVE", CheatIconType.JETPACK, "PC / Cloud Play"),
-        CheatEntry("gtav_skyfall", GameTitle.GTA_V, CheatCategory.WORLD, "Skyfall (Freefall)", "Launches character high into the sky", "SKYFALL", CheatIconType.JETPACK, "PC / Cloud Play"),
-        CheatEntry("gtav_moon", GameTitle.GTA_V, CheatCategory.WORLD, "Moon Gravity", "Low-gravity vehicle & jump physics", "FLOATER", CheatIconType.FLYING_CAR, "PC / Cloud Play"),
-        CheatEntry("gtav_slide", GameTitle.GTA_V, CheatCategory.WORLD, "Slippery Cars", "Lowers tire friction for drifting", "SNOWDAY", CheatIconType.HANDLING, "PC / Cloud Play"),
-        CheatEntry("gtav_weather", GameTitle.GTA_V, CheatCategory.WORLD, "Cycle Weather", "Cycles sun, clouds, rain & snow", "MAKEITRAIN", CheatIconType.WEATHER_RAIN, "PC / Cloud Play"),
-        CheatEntry("gtav_slowmo", GameTitle.GTA_V, CheatCategory.WORLD, "Slow Motion", "Slows down world gameplay", "SLOWMO", CheatIconType.TIME_SLOW, "PC / Cloud Play"),
+        CheatEntry("cw_health", GameTitle.CHINATOWN_WARS, CheatCategory.PLAYER, "Full Health", "Restores Huang Lee's health to 100%", "LIFEUP", CheatIconType.HEALTH, "Mobile Replay Board"),
+        CheatEntry("cw_armor", GameTitle.CHINATOWN_WARS, CheatCategory.PLAYER, "Full Armor", "Grants full protective body armor", "SHELLY", CheatIconType.ARMOR, "Mobile Replay Board"),
+        CheatEntry("cw_cash", GameTitle.CHINATOWN_WARS, CheatCategory.PLAYER, "+$10,000 Cash", "Adds $10,000 to Huang's balance", "CASHIN", CheatIconType.MONEY, "Mobile Replay Board"),
+        CheatEntry("cw_weapons1", GameTitle.CHINATOWN_WARS, CheatCategory.WEAPONS, "Weapons Tier 1", "Grenade, Nightstick, Pistol, Minigun, Assault, SMG", "LOADOA", CheatIconType.WEAPONS, "Mobile Replay Board"),
+        CheatEntry("cw_weapons2", GameTitle.CHINATOWN_WARS, CheatCategory.WEAPONS, "Weapons Tier 2", "Molotov, Taser, Dual Pistols, Flamethrower, Carbine", "LOADOB", CheatIconType.WEAPONS, "Mobile Replay Board"),
+        CheatEntry("cw_weapons3", GameTitle.CHINATOWN_WARS, CheatCategory.WEAPONS, "Weapons Tier 3", "Mine, Chainsaw, Revolver, Flamethrower, Carbine", "LOADOC", CheatIconType.WEAPONS, "Mobile Replay Board"),
+        CheatEntry("cw_weapons4", GameTitle.CHINATOWN_WARS, CheatCategory.WEAPONS, "Weapons Tier 4", "Flashbang, Bat, Pistol, RPG, Carbine, Shotgun", "LOADOD", CheatIconType.WEAPONS, "Mobile Replay Board"),
+        CheatEntry("cw_boomcan", GameTitle.CHINATOWN_WARS, CheatCategory.WEAPONS, "Explosive Pistol", "Turns Desert Eagle / pistols into explosive rounds", "BOOMCAN", CheatIconType.EXPLOSION, "Mobile Replay Board"),
+        CheatEntry("cw_copout", GameTitle.CHINATOWN_WARS, CheatCategory.WANTED, "Lower Wanted Level", "Reduces police wanted rating by 1 star", "COPOUT", CheatIconType.POLICE_DOWN, "Mobile Replay Board"),
+        CheatEntry("cw_copin", GameTitle.CHINATOWN_WARS, CheatCategory.WANTED, "Raise Wanted Level", "Increases police wanted rating by 1 star", "COPIN", CheatIconType.POLICE_UP, "Mobile Replay Board"),
+        CheatEntry("cw_sunny", GameTitle.CHINATOWN_WARS, CheatCategory.WORLD, "Extra Sunny Weather", "Clears sky to intense bright sunlight", "TEMPTR", CheatIconType.WEATHER_SUN, "Mobile Replay Board"),
+        CheatEntry("cw_shiny", GameTitle.CHINATOWN_WARS, CheatCategory.WORLD, "Nice Clear Weather", "Switches weather to clear daylight", "SHINY", CheatIconType.WEATHER_SUN, "Mobile Replay Board"),
+        CheatEntry("cw_cloudy", GameTitle.CHINATOWN_WARS, CheatCategory.WORLD, "Cloudy Weather", "Overcast Liberty City sky", "CLOUDY", CheatIconType.WEATHER_RAIN, "Mobile Replay Board"),
+        CheatEntry("cw_rainy", GameTitle.CHINATOWN_WARS, CheatCategory.WORLD, "Rainy Weather", "Heavy rainstorm across city", "RAINY", CheatIconType.WEATHER_RAIN, "Mobile Replay Board"),
+        CheatEntry("cw_drizzle", GameTitle.CHINATOWN_WARS, CheatCategory.WORLD, "Drizzle / Storm", "Light rain & storm clouds", "DRIZZLE", CheatIconType.WEATHER_RAIN, "Mobile Replay Board"),
+        CheatEntry("cw_foggy", GameTitle.CHINATOWN_WARS, CheatCategory.WORLD, "Foggy Weather", "Dense street fog", "FOGGY", CheatIconType.WEATHER_RAIN, "Mobile Replay Board"),
+        CheatEntry("cw_hurricn", GameTitle.CHINATOWN_WARS, CheatCategory.WORLD, "Hurricane Weather", "Extreme storm wind and heavy rain", "HURRICN", CheatIconType.WEATHER_RAIN, "Mobile Replay Board"),
       )
   }
 }

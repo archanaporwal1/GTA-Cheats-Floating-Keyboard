@@ -70,19 +70,19 @@ fun HelpScreen(
             "2. Switch your active input method to 'GTA Cheats-YV Keyboard'.\n" +
             "3. Grant 'Display Over Other Apps' and tap Start Bubble.\n" +
             "4. Test inside the home screen Sandbox first to see codes type automatically.\n" +
-            "5. Open GTA III, Vice City, San Andreas, Liberty City Stories, Vice City Stories, Chinatown Wars, or GTA V Cloud, tap the YV bubble, and tap any cheat button once.",
+            "5. Open GTA III, Vice City, San Andreas, or Chinatown Wars on Android, tap the YV floating bubble, and tap any cheat button once.",
       )
     }
 
     item {
       SectionCard(
         icon = Icons.Default.Keyboard,
-        title = "Troubleshooting Cheat Injection",
+        title = "How Cheats Activate in Mobile GTA",
         body =
-          "• Cheats not registering in-game? Verify Step 2 shows 'Active' so GTA Cheats-YV Keyboard is selected instead of Gboard.\n" +
-            "• Playing Definitive Edition or Chinatown Wars Replay Board? Open Pause -> Options -> Accessibility -> Enter Cheat Code (or Chinatown Replay Board), tap the input box, then tap any cheat.\n" +
-            "• Need Classic, Short Hash, or Alt Phrase versions? Use the version filter chips in the Cheats tab or switch variations directly inside the floating overlay.\n" +
-            "• Characters missing on older devices? Increase Keystroke Speed slider to 24ms–32ms so the game engine reads every key.\n" +
+          "• Classic Mobile (GTA III / Vice City / San Andreas): Cheats trigger automatically in live gameplay as soon as you tap a cheat in the floating bubble — make sure Step 2 shows 'Active'.\n" +
+            "• Definitive Edition Mobile (Netflix / Rockstar): Open Pause -> Options -> Accessibility -> Enter Cheat Code, tap the input field, then tap any cheat in the floating menu.\n" +
+            "• Chinatown Wars Mobile: Open your Safehouse Replay Board cheat input, then tap any Chinatown Wars cheat.\n" +
+            "• Characters missing on slower devices? Increase Keystroke Speed to 25ms–35ms so the mobile game engine catches every letter.\n" +
             "• Need to type normally again? Tap 'Restore Normal Keyboard' on Setup or tap 'Switch Keyboard' right on the mini QWERTY bar.",
       ) {
         Row(
@@ -181,7 +181,7 @@ fun PrivacyAndTermsScreen(modifier: Modifier = Modifier) {
         title = "Terms of Use & Independent Disclaimer",
         body =
           "• Single-Player Utility: GTA Cheats-YV is an independent, offline keyboard and macro utility designed purely for single-player classic mobile titles on your own device. It does not modify game binaries, memory, APKs, or save files, and must never be used to disrupt online multiplayer modes.\n" +
-            "• Trademark Disclaimer: GTA, Grand Theft Auto, GTA III, Vice City, San Andreas, Liberty City Stories, Vice City Stories, Chinatown Wars, and GTA V are registered trademarks of Rockstar Games / Take-Two Interactive Software, Inc. GTA Cheats-YV is an independent utility and is not affiliated with, endorsed by, or sponsored by Rockstar Games.\n" +
+            "• Trademark Disclaimer: GTA, Grand Theft Auto, GTA III, Vice City, San Andreas, and Chinatown Wars are registered trademarks of Rockstar Games / Take-Two Interactive Software, Inc. GTA Cheats-YV is an independent utility and is not affiliated with, endorsed by, or sponsored by Rockstar Games.\n" +
             "• Limitation of Liability: Provided 'as is' for personal entertainment. Contact $supportEmail for support or policy questions.",
       ) {
         Row(

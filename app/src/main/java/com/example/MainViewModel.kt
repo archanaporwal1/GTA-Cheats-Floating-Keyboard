@@ -29,6 +29,7 @@ enum class AppTab(val label: String) {
 data class SetupStatus(
   val isImeEnabled: Boolean = false,
   val isImeSelected: Boolean = false,
+  val isImeBound: Boolean = false,
   val hasOverlayPermission: Boolean = false,
   val hasNotificationPermission: Boolean = true,
   val isOverlayRunning: Boolean = false,
@@ -63,8 +64,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   val lastDispatchResult: StateFlow<CheatDispatchResult?> = ImeBridge.lastDispatchResult
 
   val setupStatus: StateFlow<SetupStatus> =
-    combine(_systemCheckState, OverlayBridge.isRunning) { sys, running ->
-      sys.copy(isOverlayRunning = running)
+    combine(_systemCheckState, OverlayBridge.isRunning, ImeBridge.isImeActive) { sys, running, imeBound ->
+      sys.copy(isOverlayRunning = running, isImeBound = imeBound)
     }.stateIn(
       scope = viewModelScope,
       started = SharingStarted.WhileSubscribed(5000),
@@ -190,6 +191,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     return SetupStatus(
       isImeEnabled = isEnabled,
       isImeSelected = isSelected,
+      isImeBound = ImeBridge.isServiceBound(),
       hasOverlayPermission = hasOverlay,
       hasNotificationPermission = hasNotif,
       isOverlayRunning = OverlayBridge.isRunning.value,
