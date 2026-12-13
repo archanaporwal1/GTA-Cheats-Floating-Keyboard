@@ -75,19 +75,28 @@ class ExampleRobolectricTest {
     assertTrue(macro.isMacro)
     assertEquals(listOf("HESOYAM", "AEZAKMI"), macro.effectiveSequence())
 
-    repo.updateSettings { it.copy(keystrokeDelayMs = 99L, bubbleOpacity = 0.1f, isDarkTheme = false) }
+    repo.updateSettings {
+      it.copy(
+        keystrokeDelayMs = 99L,
+        bubbleOpacity = 0.1f,
+        isDarkTheme = false,
+        keyDispatchProfile = KeyDispatchProfile.UPPERCASE_SHIFT,
+      )
+    }
     assertEquals(60L, repo.settingsFlow.value.keystrokeDelayMs)
     assertEquals(0.30f, repo.settingsFlow.value.bubbleOpacity, 0.001f)
     assertFalse(repo.settingsFlow.value.isDarkTheme)
+    assertEquals(KeyDispatchProfile.UPPERCASE_SHIFT, repo.settingsFlow.value.keyDispatchProfile)
 
     val reloaded = CheatRepository(context)
     assertTrue(reloaded.customCheatsFlow.value.any { it.id == custom.id })
     assertTrue(reloaded.customCheatsFlow.value.any { it.id == macro.id })
     assertFalse(reloaded.settingsFlow.value.isDarkTheme)
+    assertEquals(KeyDispatchProfile.UPPERCASE_SHIFT, reloaded.settingsFlow.value.keyDispatchProfile)
   }
 
   @Test
-  fun `ime service differentiates game windows from real text editors and preserves FrameLayout params`() {
+  fun `ime service differentiates game windows from real text editors and builds clean hardware KeyEvents`() {
     assertFalse(CheatImeService.isRealEditableField(null))
     assertFalse(
       CheatImeService.isRealEditableField(
@@ -103,9 +112,22 @@ class ExampleRobolectricTest {
         }
       )
     )
+    // Classic Rockstar mobile packages must never get swallowed by commitText even if inputType != 0
+    assertTrue(CheatImeService.isClassicGamePackage("com.rockstar.gta3"))
+    assertFalse(
+      CheatImeService.isRealEditableField(
+        EditorInfo().apply {
+          packageName = "com.rockstar.gta3"
+          inputType = InputType.TYPE_CLASS_TEXT
+          initialSelStart = 0
+          initialSelEnd = 0
+        }
+      )
+    )
     assertTrue(
       CheatImeService.isRealEditableField(
         EditorInfo().apply {
+          packageName = "com.netflix.NGP.GTAIII"
           inputType = InputType.TYPE_CLASS_TEXT
           initialSelStart = 0
           initialSelEnd = 0
@@ -114,6 +136,30 @@ class ExampleRobolectricTest {
     )
     assertEquals(KeyEvent.KEYCODE_H, CheatImeService.charToKeyCode('h'))
     assertEquals(KeyEvent.KEYCODE_9, CheatImeService.charToKeyCode('9'))
+    assertEquals(23, CheatImeService.linuxScanCodeFor(KeyEvent.KEYCODE_I))
+
+    val plainKey =
+      CheatImeService.buildHardwareKeyEvent(
+        downTime = 1000L,
+        eventTime = 1000L,
+        action = KeyEvent.ACTION_DOWN,
+        keyCode = KeyEvent.KEYCODE_I,
+        metaState = 0,
+      )
+    assertEquals(0, plainKey.flags and KeyEvent.FLAG_SOFT_KEYBOARD)
+    assertEquals(23, plainKey.scanCode)
+    assertEquals('i'.code, plainKey.unicodeChar)
+
+    val shiftKey =
+      CheatImeService.buildHardwareKeyEvent(
+        downTime = 1000L,
+        eventTime = 1000L,
+        action = KeyEvent.ACTION_DOWN,
+        keyCode = KeyEvent.KEYCODE_I,
+        metaState = KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON,
+      )
+    assertEquals(0, shiftKey.flags and KeyEvent.FLAG_SOFT_KEYBOARD)
+    assertEquals('I'.code, shiftKey.unicodeChar)
 
     val controller = Robolectric.buildService(CheatImeService::class.java).create()
     val service = controller.get()

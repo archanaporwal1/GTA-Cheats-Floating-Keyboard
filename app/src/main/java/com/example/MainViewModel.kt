@@ -137,6 +137,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     repository.updateSettings { it.copy(autoMinimizeAfterTap = enabled) }
   }
 
+  fun setKeyDispatchProfile(profile: KeyDispatchProfile) {
+    repository.updateSettings { it.copy(keyDispatchProfile = profile) }
+  }
+
   fun addCustomCheat(label: String, description: String, code: String, category: CheatCategory) {
     repository.addCustomCheat(label, description, code, category)
   }
@@ -151,11 +155,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   fun testCheatInApp(entry: CheatEntry) {
     viewModelScope.launch {
-      val delayMs = settings.value.keystrokeDelayMs
+      val currentSettings = settings.value
+      val delayMs = currentSettings.keystrokeDelayMs
+      val profile = currentSettings.keyDispatchProfile
       if (entry.isMacro) {
-        ImeBridge.fireMacroSequence(entry.macroCodes, delayMs, entry.macroGapMs, fromOverlay = false)
+        ImeBridge.fireMacroSequence(entry.macroCodes, delayMs, entry.macroGapMs, fromOverlay = false, profile = profile)
       } else {
-        ImeBridge.fireCheatSequence(entry.code, delayMs, fromOverlay = false)
+        ImeBridge.fireCheatSequence(entry.code, delayMs, fromOverlay = false, profile = profile)
       }
     }
   }

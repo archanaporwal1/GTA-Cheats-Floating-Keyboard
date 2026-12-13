@@ -401,6 +401,7 @@ private fun MainDashboardScaffold(
               onKeystrokeDelayChange = viewModel::setKeystrokeDelay,
               onBubbleOpacityChange = viewModel::setBubbleOpacity,
               onAutoMinimizeChange = viewModel::setAutoMinimize,
+              onKeyDispatchProfileChange = viewModel::setKeyDispatchProfile,
               onFireTestCheat = viewModel::testCheatInApp,
             )
           AppTab.CHEATS ->

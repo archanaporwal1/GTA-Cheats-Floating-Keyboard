@@ -89,6 +89,7 @@ class FloatingOverlayService : Service() {
   private var drawerCategoryContainer: LinearLayout? = null
   private var drawerStatusLabel: TextView? = null
   private var drawerAutoMinChip: TextView? = null
+  private var drawerKeyModeChip: TextView? = null
   private var drawerImeBtn: TextView? = null
   private var hudBannerView: View? = null
   private var settingsJob: Job? = null
@@ -201,6 +202,7 @@ class FloatingOverlayService : Service() {
         repository.settingsFlow.collectLatest { settings ->
           bubbleView?.alpha = settings.bubbleOpacity
           drawerAutoMinChip?.let { updateAutoMinChipStyle(it, settings.autoMinimizeAfterTap) }
+          drawerKeyModeChip?.let { updateKeyModeChipStyle(it, settings.keyDispatchProfile) }
           updateDrawerImeStatus()
         }
       }
@@ -469,6 +471,30 @@ class FloatingOverlayService : Service() {
     drawerAutoMinChip = autoMinChip
     updateAutoMinChipStyle(autoMinChip, repository.settingsFlow.value.autoMinimizeAfterTap)
 
+    val keyModeChip =
+      TextView(this).apply {
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+        typeface = Typeface.DEFAULT_BOLD
+        setPadding(dp(8), dp(5), dp(8), dp(5))
+        layoutParams =
+          LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+          ).apply {
+            marginEnd = dp(6)
+          }
+        setOnClickListener {
+          val profiles = KeyDispatchProfile.entries
+          val current = repository.settingsFlow.value.keyDispatchProfile
+          val next = profiles[(profiles.indexOf(current) + 1) % profiles.size]
+          repository.updateSettings { it.copy(keyDispatchProfile = next) }
+          updateKeyModeChipStyle(this, next)
+          showOverlayHudBanner("Mode: ${next.displayName}", isSuccess = true)
+        }
+      }
+    drawerKeyModeChip = keyModeChip
+    updateKeyModeChipStyle(keyModeChip, repository.settingsFlow.value.keyDispatchProfile)
+
     val imeBtn =
       TextView(this).apply {
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
@@ -547,6 +573,7 @@ class FloatingOverlayService : Service() {
 
     header.addView(titleBlock)
     header.addView(autoMinChip)
+    header.addView(keyModeChip)
     header.addView(imeBtn)
     header.addView(keysBtn)
     header.addView(minimizeBtn)
@@ -663,6 +690,7 @@ class FloatingOverlayService : Service() {
       drawerCategoryContainer = null
       drawerStatusLabel = null
       drawerAutoMinChip = null
+      drawerKeyModeChip = null
       drawerImeBtn = null
       if (!isHiddenByNotification) {
         bubbleView?.visibility = View.VISIBLE
@@ -680,6 +708,7 @@ class FloatingOverlayService : Service() {
     drawerCategoryContainer = null
     drawerStatusLabel = null
     drawerAutoMinChip = null
+    drawerKeyModeChip = null
     drawerImeBtn = null
     if (!isHiddenByNotification) {
       bubbleView?.visibility = View.VISIBLE
@@ -700,13 +729,36 @@ class FloatingOverlayService : Service() {
   }
 
   private fun updateAutoMinChipStyle(chip: TextView, enabled: Boolean) {
-    chip.text = if (enabled) "Auto-Close: ON" else "Auto-Close: OFF"
+    chip.text = if (enabled) "Auto: ON" else "Auto: OFF"
     chip.setTextColor(if (enabled) Color.parseColor("#00E676") else Color.parseColor("#94A3B8"))
     chip.background =
       GradientDrawable().apply {
         cornerRadius = dp(8).toFloat()
         setColor(if (enabled) Color.parseColor("#0A331F") else Color.parseColor("#18202B"))
         setStroke(dp(1), if (enabled) Color.parseColor("#00E676") else Color.parseColor("#334155"))
+      }
+  }
+
+  private fun updateKeyModeChipStyle(chip: TextView, profile: KeyDispatchProfile) {
+    chip.text = profile.shortLabel
+    val accent =
+      when (profile) {
+        KeyDispatchProfile.AUTO_HARDWARE -> Color.parseColor("#38BDF8")
+        KeyDispatchProfile.UPPERCASE_SHIFT -> Color.parseColor("#FFB300")
+        KeyDispatchProfile.TEXT_BOX -> Color.parseColor("#C084FC")
+      }
+    val bg =
+      when (profile) {
+        KeyDispatchProfile.AUTO_HARDWARE -> Color.parseColor("#0B2C3E")
+        KeyDispatchProfile.UPPERCASE_SHIFT -> Color.parseColor("#332200")
+        KeyDispatchProfile.TEXT_BOX -> Color.parseColor("#2A153F")
+      }
+    chip.setTextColor(accent)
+    chip.background =
+      GradientDrawable().apply {
+        cornerRadius = dp(8).toFloat()
+        setColor(bg)
+        setStroke(dp(1), accent)
       }
   }
 
@@ -1111,12 +1163,14 @@ class FloatingOverlayService : Service() {
               keyDelayMs = settings.keystrokeDelayMs,
               macroGapMs = cheat.macroGapMs,
               fromOverlay = true,
+              profile = settings.keyDispatchProfile,
             )
           } else {
             ImeBridge.fireCheatSequence(
               code = cheat.code,
               delayMs = settings.keystrokeDelayMs,
               fromOverlay = true,
+              profile = settings.keyDispatchProfile,
             )
           }
 
@@ -1130,7 +1184,8 @@ class FloatingOverlayService : Service() {
             if (cheat.isMacro) "${cheat.label} (${cheat.macroCodes.size} cheats)"
             else cheat.code
           val targetShort = friendlyTargetName(targetPkg)
-          showOverlayHudBanner("✓ Activated: $label ($targetShort)", isSuccess = true)
+          val modeUsed = ImeBridge.lastDispatchResult.value?.modeLabel ?: settings.keyDispatchProfile.shortLabel
+          showOverlayHudBanner("⌨ Sent ($modeUsed): $label → $targetShort", isSuccess = true)
 
           if (!settings.autoMinimizeAfterTap && card.isAttachedToWindow) {
             val flashBg =

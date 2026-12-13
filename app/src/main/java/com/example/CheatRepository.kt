@@ -82,6 +82,37 @@ data class CheatEntry(
     if (macroCodes.isNotEmpty()) macroCodes else listOf(code)
 }
 
+enum class KeyDispatchProfile(
+  val id: String,
+  val shortLabel: String,
+  val displayName: String,
+  val subtitle: String,
+) {
+  AUTO_HARDWARE(
+    id = "auto_key",
+    shortLabel = "KEY",
+    displayName = "Hardware Key (Auto)",
+    subtitle = "Sends clean unflagged hardware KeyEvents to classic GTA games, and text to Definitive Edition dialogs.",
+  ),
+  UPPERCASE_SHIFT(
+    id = "caps_key",
+    shortLabel = "CAPS",
+    displayName = "Uppercase Shift Key",
+    subtitle = "Holds META_SHIFT on every KeyEvent (A-Z uppercase Unicode) for game builds requiring Shift/Caps.",
+  ),
+  TEXT_BOX(
+    id = "text_box",
+    shortLabel = "TXT",
+    displayName = "Direct Text Box",
+    subtitle = "Uses commitText for Definitive Edition 'Enter Cheat Code' dialogs and standard text fields.",
+  );
+
+  companion object {
+    fun fromId(id: String?): KeyDispatchProfile =
+      entries.firstOrNull { it.id == id } ?: AUTO_HARDWARE
+  }
+}
+
 data class UserSettings(
   val keystrokeDelayMs: Long = 35L,
   val bubbleOpacity: Float = 0.90f,
@@ -89,6 +120,7 @@ data class UserSettings(
   val isDarkTheme: Boolean = true,
   val bubbleX: Int = 24,
   val bubbleY: Int = 280,
+  val keyDispatchProfile: KeyDispatchProfile = KeyDispatchProfile.AUTO_HARDWARE,
 )
 
 class CheatRepository(context: Context) {
@@ -330,6 +362,7 @@ class CheatRepository(context: Context) {
       isDarkTheme = prefs.getBoolean(KEY_DARK_THEME, true),
       bubbleX = prefs.getInt(KEY_BUBBLE_X, 24),
       bubbleY = prefs.getInt(KEY_BUBBLE_Y, 280),
+      keyDispatchProfile = KeyDispatchProfile.fromId(prefs.getString(KEY_DISPATCH_PROFILE, null)),
     )
   }
 
@@ -341,6 +374,7 @@ class CheatRepository(context: Context) {
       .putBoolean(KEY_DARK_THEME, settings.isDarkTheme)
       .putInt(KEY_BUBBLE_X, settings.bubbleX)
       .putInt(KEY_BUBBLE_Y, settings.bubbleY)
+      .putString(KEY_DISPATCH_PROFILE, settings.keyDispatchProfile.id)
       .apply()
   }
 
@@ -354,6 +388,7 @@ class CheatRepository(context: Context) {
     private const val KEY_DARK_THEME = "is_dark_theme"
     private const val KEY_BUBBLE_X = "bubble_x"
     private const val KEY_BUBBLE_Y = "bubble_y"
+    private const val KEY_DISPATCH_PROFILE = "key_dispatch_profile"
 
     @Volatile
     private var sharedInstance: CheatRepository? = null

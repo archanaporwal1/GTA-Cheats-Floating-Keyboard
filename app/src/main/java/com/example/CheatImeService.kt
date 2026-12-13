@@ -36,6 +36,7 @@ data class CheatDispatchResult(
   val code: String,
   val success: Boolean,
   val message: String,
+  val modeLabel: String = "KEY",
   val timestampMs: Long = System.currentTimeMillis(),
 )
 
@@ -104,6 +105,7 @@ object ImeBridge {
     code: String,
     delayMs: Long = 35L,
     fromOverlay: Boolean = false,
+    profile: KeyDispatchProfile = KeyDispatchProfile.AUTO_HARDWARE,
   ): Boolean {
     val clean = CheatRepository.sanitizeCheatCode(code)
     if (clean.isEmpty()) return false
@@ -116,11 +118,18 @@ object ImeBridge {
             code = clean,
             success = false,
             message = "Keyboard engine sleeping — tap 'WAKE' in menu or open GTA Cheats-YV once",
+            modeLabel = profile.shortLabel,
           )
         return@withLock false
       }
 
-      val result = service.dispatchCheatCode(clean, delayMs.coerceIn(15L, 60L), fromOverlay)
+      val result =
+        service.dispatchCheatCode(
+          code = clean,
+          delayMs = delayMs.coerceIn(15L, 60L),
+          fromOverlay = fromOverlay,
+          profile = profile,
+        )
       _lastDispatchResult.value = result
       result.success
     }
@@ -128,9 +137,10 @@ object ImeBridge {
 
   suspend fun fireMacroSequence(
     codes: List<String>,
-    keyDelayMs: Long = 28L,
+    keyDelayMs: Long = 35L,
     macroGapMs: Long = 150L,
     fromOverlay: Boolean = false,
+    profile: KeyDispatchProfile = KeyDispatchProfile.AUTO_HARDWARE,
   ): Boolean {
     val cleanList = codes.map { CheatRepository.sanitizeCheatCode(it) }.filter { it.isNotEmpty() }
     if (cleanList.isEmpty()) return false
@@ -143,16 +153,25 @@ object ImeBridge {
             code = cleanList.joinToString("+"),
             success = false,
             message = "Keyboard engine sleeping — tap 'WAKE' in menu or open GTA Cheats-YV once",
+            modeLabel = profile.shortLabel,
           )
         return@withLock false
       }
 
       var allSucceeded = true
       var lastMessage = ""
+      var lastMode = profile.shortLabel
       for ((index, singleCode) in cleanList.withIndex()) {
-        val result = service.dispatchCheatCode(singleCode, keyDelayMs.coerceIn(15L, 60L), fromOverlay)
+        val result =
+          service.dispatchCheatCode(
+            code = singleCode,
+            delayMs = keyDelayMs.coerceIn(15L, 60L),
+            fromOverlay = fromOverlay,
+            profile = profile,
+          )
         if (!result.success) allSucceeded = false
         lastMessage = result.message
+        lastMode = result.modeLabel
         if (index < cleanList.lastIndex) {
           delay(macroGapMs.coerceIn(50L, 500L))
         }
@@ -163,8 +182,9 @@ object ImeBridge {
           code = cleanList.joinToString(" + "),
           success = allSucceeded,
           message =
-            if (allSucceeded) "Macro injected (${cleanList.size} cheats)"
+            if (allSucceeded) "Macro sent ($lastMode, ${cleanList.size} cheats)"
             else lastMessage,
+          modeLabel = lastMode,
         )
       allSucceeded
     }
@@ -258,19 +278,19 @@ class CheatImeService : InputMethodService() {
     code: String,
     delayMs: Long,
     fromOverlay: Boolean = false,
+    profile: KeyDispatchProfile = KeyDispatchProfile.AUTO_HARDWARE,
   ): CheatDispatchResult {
     ImeBridge.setInjectingInGame(true)
     var triggeredShowSelf = false
     try {
       var ic: InputConnection? = withContext(Dispatchers.Main.immediate) { currentInputConnection }
       var editorInfo: EditorInfo? = withContext(Dispatchers.Main.immediate) { currentInputEditorInfo }
-      val wasShown = withContext(Dispatchers.Main.immediate) { isInputViewShown }
+      val attachedToOwnApp = fromOverlay && editorInfo?.packageName == packageName
 
-      // Never add focusable overlay windows over the game (doing so triggers onWindowFocusChanged(false)
-      // and pauses GTA Mobile). Instead, activate the stealth 1x1 FLAG_NOT_FOCUSABLE IME window via
-      // requestShowSelf(SHOW_FORCED) when injecting from the overlay so Android attaches/refreshes
-      // the live game InputConnection just like Hacker's Keyboard does.
-      if (ic == null || !wasShown || (fromOverlay && editorInfo?.packageName == packageName)) {
+      // Only request an invisible 1x1 IME wake when we don't already hold a live InputConnection
+      // to the foreground game. When ic is already bound to the game, dispatching straight over ic
+      // avoids Android 12+ SoftInputWindow / WindowInsets churn over immersive gameplay.
+      if (ic == null || attachedToOwnApp) {
         triggeredShowSelf = true
         withContext(Dispatchers.Main.immediate) {
           forceShowImeForGame()
@@ -279,11 +299,11 @@ class CheatImeService : InputMethodService() {
           delay(25L)
           ic = withContext(Dispatchers.Main.immediate) { currentInputConnection }
           editorInfo = withContext(Dispatchers.Main.immediate) { currentInputEditorInfo }
-          val shownNow = withContext(Dispatchers.Main.immediate) { isInputViewShown }
-          if (ic != null && shownNow && (!fromOverlay || editorInfo?.packageName != packageName)) {
+          if (ic != null && (!fromOverlay || editorInfo?.packageName != packageName)) {
             return@repeat
           }
         }
+        delay(40L)
       }
 
       val targetPkg = editorInfo?.packageName.orEmpty()
@@ -294,6 +314,7 @@ class CheatImeService : InputMethodService() {
           success = false,
           message =
             "No game keyboard hook yet — tap game screen once (or open 'Enter Cheat Code' box in Definitive Edition) and retry",
+          modeLabel = profile.shortLabel,
         )
       }
 
@@ -302,13 +323,29 @@ class CheatImeService : InputMethodService() {
           code = code,
           success = false,
           message = "Switch into the GTA game window first, then tap cheat",
+          modeLabel = profile.shortLabel,
         )
       }
 
-      // Let newly activated IME session & InputConnection settle before first key event
-      delay(40L)
+      val useTextCommit =
+        when (profile) {
+          KeyDispatchProfile.TEXT_BOX -> true
+          KeyDispatchProfile.UPPERCASE_SHIFT -> false
+          KeyDispatchProfile.AUTO_HARDWARE -> isRealEditableField(editorInfo)
+        }
+      val metaState =
+        if (profile == KeyDispatchProfile.UPPERCASE_SHIFT) {
+          KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
+        } else {
+          0
+        }
+      val resolvedMode =
+        when {
+          useTextCommit -> "TXT"
+          metaState != 0 -> "CAPS"
+          else -> "KEY"
+        }
 
-      val useTextCommit = isRealEditableField(editorInfo)
       val safeDelay = delayMs.coerceIn(15L, 60L)
 
       for (ch in code) {
@@ -322,13 +359,13 @@ class CheatImeService : InputMethodService() {
             }
           if (!committed) {
             charToKeyCode(ch)?.let { keyCode ->
-              sendHeldHardwareKey(activeIc, keyCode)
+              sendHeldHardwareKey(activeIc, keyCode, metaState)
             }
           }
           delay(safeDelay)
         } else {
           val keyCode = charToKeyCode(ch) ?: continue
-          sendHeldHardwareKey(activeIc, keyCode)
+          sendHeldHardwareKey(activeIc, keyCode, metaState)
           delay(safeDelay)
         }
       }
@@ -337,7 +374,8 @@ class CheatImeService : InputMethodService() {
       return CheatDispatchResult(
         code = code,
         success = true,
-        message = "Injected: $code$targetHint",
+        message = "Sent [$resolvedMode]: $code$targetHint",
+        modeLabel = resolvedMode,
       )
     } finally {
       if (triggeredShowSelf) {
@@ -352,6 +390,7 @@ class CheatImeService : InputMethodService() {
   private suspend fun sendHeldHardwareKey(
     ic: InputConnection,
     keyCode: Int,
+    metaState: Int = 0,
   ) {
     val downTime = SystemClock.uptimeMillis()
 
@@ -359,17 +398,12 @@ class CheatImeService : InputMethodService() {
       withContext(Dispatchers.Main.immediate) {
         val activeIc = currentInputConnection ?: ic
         val downEvent =
-          KeyEvent(
-            downTime,
-            downTime,
-            KeyEvent.ACTION_DOWN,
-            keyCode,
-            0,
-            0,
-            KeyCharacterMap.VIRTUAL_KEYBOARD,
-            0,
-            KeyEvent.FLAG_SOFT_KEYBOARD or KeyEvent.FLAG_KEEP_TOUCH_MODE,
-            InputDevice.SOURCE_KEYBOARD,
+          buildHardwareKeyEvent(
+            downTime = downTime,
+            eventTime = downTime,
+            action = KeyEvent.ACTION_DOWN,
+            keyCode = keyCode,
+            metaState = metaState,
           )
         runCatching { activeIc.sendKeyEvent(downEvent) }.isSuccess
       }
@@ -381,17 +415,12 @@ class CheatImeService : InputMethodService() {
       val activeIc = currentInputConnection ?: ic
       val upTime = SystemClock.uptimeMillis()
       val upEvent =
-        KeyEvent(
-          downTime,
-          upTime,
-          KeyEvent.ACTION_UP,
-          keyCode,
-          0,
-          0,
-          KeyCharacterMap.VIRTUAL_KEYBOARD,
-          0,
-          KeyEvent.FLAG_SOFT_KEYBOARD or KeyEvent.FLAG_KEEP_TOUCH_MODE,
-          InputDevice.SOURCE_KEYBOARD,
+        buildHardwareKeyEvent(
+          downTime = downTime,
+          eventTime = upTime,
+          action = KeyEvent.ACTION_UP,
+          keyCode = keyCode,
+          metaState = metaState,
         )
       val sentUp = runCatching { activeIc.sendKeyEvent(upEvent) }.isSuccess
       if (!sentDown && !sentUp) {
@@ -401,36 +430,35 @@ class CheatImeService : InputMethodService() {
   }
 
   private fun sendHardwareKeyPress(ic: InputConnection, keyCode: Int) {
+    val profile = CheatRepository.getInstance(this).settingsFlow.value.keyDispatchProfile
+    val metaState =
+      if (profile == KeyDispatchProfile.UPPERCASE_SHIFT) {
+        KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
+      } else {
+        0
+      }
     val downTime = SystemClock.uptimeMillis()
     val downEvent =
-      KeyEvent(
-        downTime,
-        downTime,
-        KeyEvent.ACTION_DOWN,
-        keyCode,
-        0,
-        0,
-        KeyCharacterMap.VIRTUAL_KEYBOARD,
-        0,
-        KeyEvent.FLAG_SOFT_KEYBOARD or KeyEvent.FLAG_KEEP_TOUCH_MODE,
-        InputDevice.SOURCE_KEYBOARD,
+      buildHardwareKeyEvent(
+        downTime = downTime,
+        eventTime = downTime,
+        action = KeyEvent.ACTION_DOWN,
+        keyCode = keyCode,
+        metaState = metaState,
       )
     val upEvent =
-      KeyEvent(
-        downTime,
-        downTime + 12L,
-        KeyEvent.ACTION_UP,
-        keyCode,
-        0,
-        0,
-        KeyCharacterMap.VIRTUAL_KEYBOARD,
-        0,
-        KeyEvent.FLAG_SOFT_KEYBOARD or KeyEvent.FLAG_KEEP_TOUCH_MODE,
-        InputDevice.SOURCE_KEYBOARD,
+      buildHardwareKeyEvent(
+        downTime = downTime,
+        eventTime = downTime + 12L,
+        action = KeyEvent.ACTION_UP,
+        keyCode = keyCode,
+        metaState = metaState,
       )
     runCatching {
       ic.sendKeyEvent(downEvent)
       ic.sendKeyEvent(upEvent)
+    }.onFailure {
+      runCatching { sendDownUpKeyEvents(keyCode) }
     }
   }
 
@@ -704,6 +732,87 @@ class CheatImeService : InputMethodService() {
     ).toInt()
 
   companion object {
+    private val CLASSIC_GAME_PACKAGES =
+      setOf(
+        "com.rockstar.gta3",
+        "com.rockstar.gtavc",
+        "com.rockstar.gtasa",
+        "com.rockstar.gtactw",
+      )
+
+    fun isClassicGamePackage(packageName: String?): Boolean {
+      val pkg = packageName?.lowercase().orEmpty()
+      if (pkg.isEmpty()) return false
+      return pkg in CLASSIC_GAME_PACKAGES || pkg.startsWith("com.wardrumstudios.")
+    }
+
+    fun buildHardwareKeyEvent(
+      downTime: Long,
+      eventTime: Long,
+      action: Int,
+      keyCode: Int,
+      metaState: Int = 0,
+    ): KeyEvent {
+      // Omit FLAG_SOFT_KEYBOARD so native game loops / NvEventQueueActivity treat this as a
+      // physical keyboard event rather than filtering it out as soft-keyboard text.
+      return KeyEvent(
+        downTime,
+        eventTime,
+        action,
+        keyCode,
+        0,
+        metaState,
+        KeyCharacterMap.VIRTUAL_KEYBOARD,
+        linuxScanCodeFor(keyCode),
+        0,
+        InputDevice.SOURCE_KEYBOARD,
+      )
+    }
+
+    fun linuxScanCodeFor(keyCode: Int): Int =
+      when (keyCode) {
+        KeyEvent.KEYCODE_A -> 30
+        KeyEvent.KEYCODE_B -> 48
+        KeyEvent.KEYCODE_C -> 46
+        KeyEvent.KEYCODE_D -> 32
+        KeyEvent.KEYCODE_E -> 18
+        KeyEvent.KEYCODE_F -> 33
+        KeyEvent.KEYCODE_G -> 34
+        KeyEvent.KEYCODE_H -> 35
+        KeyEvent.KEYCODE_I -> 23
+        KeyEvent.KEYCODE_J -> 36
+        KeyEvent.KEYCODE_K -> 37
+        KeyEvent.KEYCODE_L -> 38
+        KeyEvent.KEYCODE_M -> 50
+        KeyEvent.KEYCODE_N -> 49
+        KeyEvent.KEYCODE_O -> 24
+        KeyEvent.KEYCODE_P -> 25
+        KeyEvent.KEYCODE_Q -> 16
+        KeyEvent.KEYCODE_R -> 19
+        KeyEvent.KEYCODE_S -> 31
+        KeyEvent.KEYCODE_T -> 20
+        KeyEvent.KEYCODE_U -> 22
+        KeyEvent.KEYCODE_V -> 47
+        KeyEvent.KEYCODE_W -> 17
+        KeyEvent.KEYCODE_X -> 45
+        KeyEvent.KEYCODE_Y -> 21
+        KeyEvent.KEYCODE_Z -> 44
+        KeyEvent.KEYCODE_0 -> 11
+        KeyEvent.KEYCODE_1 -> 2
+        KeyEvent.KEYCODE_2 -> 3
+        KeyEvent.KEYCODE_3 -> 4
+        KeyEvent.KEYCODE_4 -> 5
+        KeyEvent.KEYCODE_5 -> 6
+        KeyEvent.KEYCODE_6 -> 7
+        KeyEvent.KEYCODE_7 -> 8
+        KeyEvent.KEYCODE_8 -> 9
+        KeyEvent.KEYCODE_9 -> 10
+        KeyEvent.KEYCODE_SPACE -> 57
+        KeyEvent.KEYCODE_ENTER -> 28
+        KeyEvent.KEYCODE_DEL -> 14
+        else -> 0
+      }
+
     fun charToKeyCode(ch: Char): Int? {
       val upper = ch.uppercaseChar()
       return when (upper) {
@@ -715,11 +824,12 @@ class CheatImeService : InputMethodService() {
 
     /**
      * Real editable text boxes (Compose TextField, Android EditText, Definitive Edition cheat dialog)
-     * expose non-null inputType AND valid cursor selection bounds (>= 0), whereas native game loops
-     * (SurfaceView / NVEventQueueActivity / SDLActivity) either report TYPE_NULL or -1 selection.
+     * expose non-null inputType AND valid cursor selection bounds (>= 0), whereas classic native
+     * mobile GTA ports (NvEventQueueActivity / SurfaceView) must always receive raw KeyEvents.
      */
     fun isRealEditableField(editorInfo: EditorInfo?): Boolean {
       if (editorInfo == null) return false
+      if (isClassicGamePackage(editorInfo.packageName)) return false
       val hasInputClass = (editorInfo.inputType and InputType.TYPE_MASK_CLASS) != 0
       return editorInfo.inputType != InputType.TYPE_NULL &&
         hasInputClass &&

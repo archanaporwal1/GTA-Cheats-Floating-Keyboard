@@ -284,6 +284,7 @@ fun DashboardScreen(
   onKeystrokeDelayChange: (Long) -> Unit,
   onBubbleOpacityChange: (Float) -> Unit,
   onAutoMinimizeChange: (Boolean) -> Unit,
+  onKeyDispatchProfileChange: (KeyDispatchProfile) -> Unit,
   onFireTestCheat: (CheatEntry) -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -682,6 +683,31 @@ fun DashboardScreen(
               checked = settings.autoMinimizeAfterTap,
               onCheckedChange = onAutoMinimizeChange,
               modifier = Modifier.testTag("auto_minimize_switch"),
+            )
+          }
+
+          // Key Injection Mode selector (Hardware KEY / Uppercase CAPS / Direct TXT)
+          Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+              text = "In-Game Key Injection Mode",
+              style = MaterialTheme.typography.bodyMedium,
+              fontWeight = FontWeight.SemiBold,
+            )
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              items(KeyDispatchProfile.entries) { profile ->
+                val selected = profile == settings.keyDispatchProfile
+                FilterChip(
+                  selected = selected,
+                  onClick = { onKeyDispatchProfileChange(profile) },
+                  label = { Text("${profile.shortLabel} • ${profile.displayName}") },
+                  modifier = Modifier.testTag("key_mode_${profile.id}"),
+                )
+              }
+            }
+            Text(
+              text = settings.keyDispatchProfile.subtitle,
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
           }
 
