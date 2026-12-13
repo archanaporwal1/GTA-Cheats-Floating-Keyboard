@@ -80,19 +80,19 @@ class ExampleRobolectricTest {
         keystrokeDelayMs = 99L,
         bubbleOpacity = 0.1f,
         isDarkTheme = false,
-        keyDispatchProfile = KeyDispatchProfile.UPPERCASE_SHIFT,
+        keyDispatchProfile = KeyDispatchProfile.LEGACY_IME_KEYS,
       )
     }
     assertEquals(60L, repo.settingsFlow.value.keystrokeDelayMs)
     assertEquals(0.30f, repo.settingsFlow.value.bubbleOpacity, 0.001f)
     assertFalse(repo.settingsFlow.value.isDarkTheme)
-    assertEquals(KeyDispatchProfile.UPPERCASE_SHIFT, repo.settingsFlow.value.keyDispatchProfile)
+    assertEquals(KeyDispatchProfile.LEGACY_IME_KEYS, repo.settingsFlow.value.keyDispatchProfile)
 
     val reloaded = CheatRepository(context)
     assertTrue(reloaded.customCheatsFlow.value.any { it.id == custom.id })
     assertTrue(reloaded.customCheatsFlow.value.any { it.id == macro.id })
     assertFalse(reloaded.settingsFlow.value.isDarkTheme)
-    assertEquals(KeyDispatchProfile.UPPERCASE_SHIFT, reloaded.settingsFlow.value.keyDispatchProfile)
+    assertEquals(KeyDispatchProfile.LEGACY_IME_KEYS, reloaded.settingsFlow.value.keyDispatchProfile)
   }
 
   @Test
@@ -114,10 +114,26 @@ class ExampleRobolectricTest {
     )
     // Classic Rockstar mobile packages must never get swallowed by commitText even if inputType != 0
     assertTrue(CheatImeService.isClassicGamePackage("com.rockstar.gta3"))
+    assertTrue(CheatImeService.isClassicGamePackage("com.rockstargames.gtasa"))
+    assertTrue(CheatImeService.isClassicGamePackage("com.rockstargames.gtavc"))
+    assertTrue(CheatImeService.isClassicGamePackage("com.rockstargames.gtactw"))
+    assertTrue(CheatImeService.isClassicGamePackage("com.wardrumstudios.gtasa"))
+    assertFalse(CheatImeService.isClassicGamePackage("com.rockstargames.gtasa.de"))
+    assertFalse(CheatImeService.isClassicGamePackage("com.netflix.NGP.GTAIII"))
     assertFalse(
       CheatImeService.isRealEditableField(
         EditorInfo().apply {
-          packageName = "com.rockstar.gta3"
+          packageName = "com.rockstargames.gtasa"
+          inputType = InputType.TYPE_CLASS_TEXT
+          initialSelStart = 0
+          initialSelEnd = 0
+        }
+      )
+    )
+    assertTrue(
+      CheatImeService.isRealEditableField(
+        EditorInfo().apply {
+          packageName = "com.rockstargames.gtasa.de"
           inputType = InputType.TYPE_CLASS_TEXT
           initialSelStart = 0
           initialSelEnd = 0

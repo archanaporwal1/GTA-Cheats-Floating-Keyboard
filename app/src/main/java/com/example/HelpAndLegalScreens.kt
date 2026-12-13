@@ -79,11 +79,11 @@ fun HelpScreen(
         icon = Icons.Default.Keyboard,
         title = "How Cheats Activate in Mobile GTA",
         body =
-          "• Classic Mobile (GTA III / Vice City / San Andreas): Cheats trigger automatically in live gameplay as soon as you tap a cheat in the floating bubble — make sure Step 2 shows 'Active'.\n" +
-            "• Definitive Edition Mobile (Netflix / Rockstar): Open Pause -> Options -> Accessibility -> Enter Cheat Code, tap the input field, then tap any cheat in the floating menu.\n" +
-            "• Chinatown Wars Mobile: Open your Safehouse Replay Board cheat input, then tap any Chinatown Wars cheat.\n" +
-            "• Characters missing on slower devices? Increase Keystroke Speed to 25ms–35ms so the mobile game engine catches every letter.\n" +
-            "• Need to type normally again? Tap 'Restore Normal Keyboard' on Setup or tap 'Switch Keyboard' right on the mini QWERTY bar.",
+          "• Definitive Edition Mobile (Netflix / Rockstar Trilogy): Open Pause -> Options -> Accessibility -> Enter Cheat Code, tap the input box, then tap any cheat in the floating bubble (TXT / KEY mode). Fully supported on modern Android.\n" +
+            "• Chinatown Wars Mobile: Open your Safehouse Replay Board cheat input, tap the text field, then tap any cheat.\n" +
+            "• Classic Mobile Ports (GTA III / Vice City / San Andreas): Older builds accept software IME keys directly during gameplay (try KEY, CAPS, or IME mode chip in the floating header). Note: Rockstar's newer 64-bit patches (such as GTA III v1.10+ and GTA SA v2.10/v2.11+) and Android 11–16 sandboxing often ignore unrooted virtual keyboards during live gameplay without a physical Bluetooth/USB keyboard or Definitive Edition's cheat dialog.\n" +
+            "• Characters missing on older builds? Raise Keystroke Speed to 25ms–40ms or switch between KEY / CAPS / IME modes.\n" +
+            "• Need to type normally again? Tap 'Restore Normal Keyboard' on Setup or tap 'Switch Keyboard' on the mini QWERTY bar.",
       ) {
         Row(
           modifier = Modifier.fillMaxWidth().padding(top = 8.dp),

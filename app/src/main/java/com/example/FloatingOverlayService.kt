@@ -745,12 +745,14 @@ class FloatingOverlayService : Service() {
       when (profile) {
         KeyDispatchProfile.AUTO_HARDWARE -> Color.parseColor("#38BDF8")
         KeyDispatchProfile.UPPERCASE_SHIFT -> Color.parseColor("#FFB300")
+        KeyDispatchProfile.LEGACY_IME_KEYS -> Color.parseColor("#2DD4BF")
         KeyDispatchProfile.TEXT_BOX -> Color.parseColor("#C084FC")
       }
     val bg =
       when (profile) {
         KeyDispatchProfile.AUTO_HARDWARE -> Color.parseColor("#0B2C3E")
         KeyDispatchProfile.UPPERCASE_SHIFT -> Color.parseColor("#332200")
+        KeyDispatchProfile.LEGACY_IME_KEYS -> Color.parseColor("#0D3330")
         KeyDispatchProfile.TEXT_BOX -> Color.parseColor("#2A153F")
       }
     chip.setTextColor(accent)
@@ -797,9 +799,25 @@ class FloatingOverlayService : Service() {
             }
         }
       }
-      ImeBridge.hasGameConnection(packageName) -> {
-        label.text = "● Game Linked • ${delayMs}ms"
+      ImeBridge.hasRealTextBoxConnection(packageName) -> {
+        val targetShort = friendlyTargetName(ImeBridge.currentTargetPackage().orEmpty())
+        label.text = "● Text Box Linked ($targetShort) • ${delayMs}ms"
         label.setTextColor(Color.parseColor("#00E676"))
+        imeBtn?.apply {
+          text = "IME"
+          setTextColor(Color.parseColor("#38BDF8"))
+          background =
+            GradientDrawable().apply {
+              cornerRadius = dp(8).toFloat()
+              setColor(Color.parseColor("#0B2C3E"))
+              setStroke(dp(1), Color.parseColor("#38BDF8"))
+            }
+        }
+      }
+      ImeBridge.hasGameConnection(packageName) -> {
+        val targetShort = friendlyTargetName(ImeBridge.currentTargetPackage().orEmpty())
+        label.text = "● Game Window ($targetShort • No TextBox)"
+        label.setTextColor(Color.parseColor("#38BDF8"))
         imeBtn?.apply {
           text = "IME"
           setTextColor(Color.parseColor("#38BDF8"))
@@ -1184,8 +1202,15 @@ class FloatingOverlayService : Service() {
             if (cheat.isMacro) "${cheat.label} (${cheat.macroCodes.size} cheats)"
             else cheat.code
           val targetShort = friendlyTargetName(targetPkg)
-          val modeUsed = ImeBridge.lastDispatchResult.value?.modeLabel ?: settings.keyDispatchProfile.shortLabel
-          showOverlayHudBanner("⌨ Sent ($modeUsed): $label → $targetShort", isSuccess = true)
+          val res = ImeBridge.lastDispatchResult.value
+          val modeUsed = res?.modeLabel ?: settings.keyDispatchProfile.shortLabel
+          val hudText =
+            if (res?.isTextBoxTarget == true) {
+              "⌨ Typed ($modeUsed): $label → $targetShort"
+            } else {
+              "⌨ Sent ($modeUsed): $label → $targetShort (No TextBox)"
+            }
+          showOverlayHudBanner(hudText, isSuccess = true)
 
           if (!settings.autoMinimizeAfterTap && card.isAttachedToWindow) {
             val flashBg =

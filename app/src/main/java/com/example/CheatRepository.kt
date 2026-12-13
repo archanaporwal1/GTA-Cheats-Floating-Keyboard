@@ -100,6 +100,12 @@ enum class KeyDispatchProfile(
     displayName = "Uppercase Shift Key",
     subtitle = "Holds META_SHIFT on every KeyEvent (A-Z uppercase Unicode) for game builds requiring Shift/Caps.",
   ),
+  LEGACY_IME_KEYS(
+    id = "legacy_ime",
+    shortLabel = "IME",
+    displayName = "Legacy Soft IME Key",
+    subtitle = "Uses Android sendDownUpKeyEvents (soft-IME flags) for older GTA III / VC / SA mobile builds.",
+  ),
   TEXT_BOX(
     id = "text_box",
     shortLabel = "TXT",

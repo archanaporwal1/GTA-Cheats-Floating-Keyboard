@@ -37,6 +37,7 @@ data class CheatDispatchResult(
   val success: Boolean,
   val message: String,
   val modeLabel: String = "KEY",
+  val isTextBoxTarget: Boolean = false,
   val timestampMs: Long = System.currentTimeMillis(),
 )
 
@@ -87,7 +88,14 @@ object ImeBridge {
     val service = getActiveService() ?: return false
     val ic = service.currentInputConnection ?: return false
     val pkg = service.currentInputEditorInfo?.packageName
-    return ic != null && pkg != ownPackage
+    return pkg != null && pkg != ownPackage
+  }
+
+  fun hasRealTextBoxConnection(ownPackage: String): Boolean {
+    val service = getActiveService() ?: return false
+    if (service.currentInputConnection == null) return false
+    val info = service.currentInputEditorInfo ?: return false
+    return info.packageName != ownPackage && CheatImeService.isRealEditableField(info)
   }
 
   fun currentTargetPackage(): String? =
@@ -161,6 +169,7 @@ object ImeBridge {
       var allSucceeded = true
       var lastMessage = ""
       var lastMode = profile.shortLabel
+      var lastTextBox = false
       for ((index, singleCode) in cleanList.withIndex()) {
         val result =
           service.dispatchCheatCode(
@@ -172,6 +181,7 @@ object ImeBridge {
         if (!result.success) allSucceeded = false
         lastMessage = result.message
         lastMode = result.modeLabel
+        lastTextBox = result.isTextBoxTarget
         if (index < cleanList.lastIndex) {
           delay(macroGapMs.coerceIn(50L, 500L))
         }
@@ -185,6 +195,7 @@ object ImeBridge {
             if (allSucceeded) "Macro sent ($lastMode, ${cleanList.size} cheats)"
             else lastMessage,
           modeLabel = lastMode,
+          isTextBoxTarget = lastTextBox,
         )
       allSucceeded
     }
@@ -327,12 +338,15 @@ class CheatImeService : InputMethodService() {
         )
       }
 
+      val isTextFieldTarget = isRealEditableField(editorInfo)
       val useTextCommit =
         when (profile) {
           KeyDispatchProfile.TEXT_BOX -> true
           KeyDispatchProfile.UPPERCASE_SHIFT -> false
-          KeyDispatchProfile.AUTO_HARDWARE -> isRealEditableField(editorInfo)
+          KeyDispatchProfile.LEGACY_IME_KEYS -> false
+          KeyDispatchProfile.AUTO_HARDWARE -> isTextFieldTarget
         }
+      val useLegacyImeKeys = profile == KeyDispatchProfile.LEGACY_IME_KEYS
       val metaState =
         if (profile == KeyDispatchProfile.UPPERCASE_SHIFT) {
           KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
@@ -342,40 +356,74 @@ class CheatImeService : InputMethodService() {
       val resolvedMode =
         when {
           useTextCommit -> "TXT"
+          useLegacyImeKeys -> "IME"
           metaState != 0 -> "CAPS"
           else -> "KEY"
         }
 
       val safeDelay = delayMs.coerceIn(15L, 60L)
+      var acceptedChars = 0
+      var attemptedChars = 0
 
       for (ch in code) {
         val activeIc = withContext(Dispatchers.Main.immediate) { currentInputConnection ?: ic }
         if (activeIc == null) break
 
         if (useTextCommit) {
+          attemptedChars++
           val committed =
             withContext(Dispatchers.Main.immediate) {
               runCatching { activeIc.commitText(ch.toString(), 1) }.getOrDefault(false)
             }
-          if (!committed) {
-            charToKeyCode(ch)?.let { keyCode ->
-              sendHeldHardwareKey(activeIc, keyCode, metaState)
+          if (committed) {
+            acceptedChars++
+          } else {
+            val keyCode = charToKeyCode(ch)
+            if (keyCode != null && sendHeldHardwareKey(activeIc, keyCode, metaState)) {
+              acceptedChars++
             }
           }
           delay(safeDelay)
+        } else if (useLegacyImeKeys) {
+          val keyCode = charToKeyCode(ch) ?: continue
+          attemptedChars++
+          val dispatched =
+            withContext(Dispatchers.Main.immediate) {
+              runCatching { sendDownUpKeyEvents(keyCode) }.isSuccess
+            }
+          if (dispatched) acceptedChars++
+          delay(safeDelay)
         } else {
           val keyCode = charToKeyCode(ch) ?: continue
-          sendHeldHardwareKey(activeIc, keyCode, metaState)
+          attemptedChars++
+          if (sendHeldHardwareKey(activeIc, keyCode, metaState)) {
+            acceptedChars++
+          }
           delay(safeDelay)
         }
       }
 
       val targetHint = if (targetPkg.isNotEmpty()) " -> $targetPkg" else ""
+      if (attemptedChars > 0 && acceptedChars == 0) {
+        val targetName = targetPkg.substringAfterLast('.').ifEmpty { "Game" }
+        return CheatDispatchResult(
+          code = code,
+          success = false,
+          message =
+            "$targetName rejected software IME keys ($resolvedMode). Switch mode (KEY/CAPS/IME) or use Definitive Edition 'Enter Cheat Code' box / physical keyboard.",
+          modeLabel = resolvedMode,
+          isTextBoxTarget = isTextFieldTarget,
+        )
+      }
+
       return CheatDispatchResult(
         code = code,
         success = true,
-        message = "Sent [$resolvedMode]: $code$targetHint",
+        message =
+          if (isTextFieldTarget) "Typed [$resolvedMode]: $code$targetHint"
+          else "Sent [$resolvedMode]: $code$targetHint",
         modeLabel = resolvedMode,
+        isTextBoxTarget = isTextFieldTarget,
       )
     } finally {
       if (triggeredShowSelf) {
@@ -391,7 +439,7 @@ class CheatImeService : InputMethodService() {
     ic: InputConnection,
     keyCode: Int,
     metaState: Int = 0,
-  ) {
+  ): Boolean {
     val downTime = SystemClock.uptimeMillis()
 
     val sentDown =
@@ -405,28 +453,36 @@ class CheatImeService : InputMethodService() {
             keyCode = keyCode,
             metaState = metaState,
           )
-        runCatching { activeIc.sendKeyEvent(downEvent) }.isSuccess
+        runCatching { activeIc.sendKeyEvent(downEvent) }.getOrDefault(false)
       }
 
     // Hold key pressed for 42ms so 30fps (33.3ms) GTA mobile game loops reliably sample key down
     delay(42L)
 
-    withContext(Dispatchers.Main.immediate) {
-      val activeIc = currentInputConnection ?: ic
-      val upTime = SystemClock.uptimeMillis()
-      val upEvent =
-        buildHardwareKeyEvent(
-          downTime = downTime,
-          eventTime = upTime,
-          action = KeyEvent.ACTION_UP,
-          keyCode = keyCode,
-          metaState = metaState,
-        )
-      val sentUp = runCatching { activeIc.sendKeyEvent(upEvent) }.isSuccess
-      if (!sentDown && !sentUp) {
-        runCatching { sendDownUpKeyEvents(keyCode) }
+    val sentUp =
+      withContext(Dispatchers.Main.immediate) {
+        val activeIc = currentInputConnection ?: ic
+        val upTime = SystemClock.uptimeMillis()
+        val upEvent =
+          buildHardwareKeyEvent(
+            downTime = downTime,
+            eventTime = upTime,
+            action = KeyEvent.ACTION_UP,
+            keyCode = keyCode,
+            metaState = metaState,
+          )
+        runCatching { activeIc.sendKeyEvent(upEvent) }.getOrDefault(false)
       }
+
+    if (!sentDown && !sentUp) {
+      runCatching {
+        withContext(Dispatchers.Main.immediate) {
+          sendDownUpKeyEvents(keyCode)
+        }
+      }
+      return false
     }
+    return true
   }
 
   private fun sendHardwareKeyPress(ic: InputConnection, keyCode: Int) {
@@ -736,13 +792,18 @@ class CheatImeService : InputMethodService() {
       setOf(
         "com.rockstar.gta3",
         "com.rockstar.gtavc",
+        "com.rockstargames.gtavc",
         "com.rockstar.gtasa",
+        "com.rockstargames.gtasa",
         "com.rockstar.gtactw",
+        "com.rockstargames.gtactw",
+        "com.rockstargames.gtalcs",
       )
 
     fun isClassicGamePackage(packageName: String?): Boolean {
       val pkg = packageName?.lowercase().orEmpty()
       if (pkg.isEmpty()) return false
+      if (pkg.endsWith(".de") || pkg.startsWith("com.netflix.")) return false
       return pkg in CLASSIC_GAME_PACKAGES || pkg.startsWith("com.wardrumstudios.")
     }
 
