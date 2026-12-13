@@ -92,9 +92,17 @@ object ImeBridge {
   fun currentTargetPackage(): String? =
     getActiveService()?.currentInputEditorInfo?.packageName
 
+  fun showInteractiveKeyboard(): Boolean {
+    val service = getActiveService() ?: return false
+    _isInjectingInGame.value = false
+    _isStealthWarmup.value = false
+    service.showInteractiveKeyboardNow()
+    return true
+  }
+
   suspend fun fireCheatSequence(
     code: String,
-    delayMs: Long = 28L,
+    delayMs: Long = 35L,
     fromOverlay: Boolean = false,
   ): Boolean {
     val clean = CheatRepository.sanitizeCheatCode(code)
@@ -256,19 +264,25 @@ class CheatImeService : InputMethodService() {
     try {
       var ic: InputConnection? = withContext(Dispatchers.Main.immediate) { currentInputConnection }
       var editorInfo: EditorInfo? = withContext(Dispatchers.Main.immediate) { currentInputEditorInfo }
+      val wasShown = withContext(Dispatchers.Main.immediate) { isInputViewShown }
 
       // Never add focusable overlay windows over the game (doing so triggers onWindowFocusChanged(false)
-      // and pauses GTA Mobile). If InputConnection is null, request IME binding directly via FLAG_NOT_FOCUSABLE IME window.
-      if (ic == null || (fromOverlay && editorInfo?.packageName == packageName)) {
+      // and pauses GTA Mobile). Instead, activate the stealth 1x1 FLAG_NOT_FOCUSABLE IME window via
+      // requestShowSelf(SHOW_FORCED) when injecting from the overlay so Android attaches/refreshes
+      // the live game InputConnection just like Hacker's Keyboard does.
+      if (ic == null || !wasShown || (fromOverlay && editorInfo?.packageName == packageName)) {
         triggeredShowSelf = true
         withContext(Dispatchers.Main.immediate) {
           forceShowImeForGame()
         }
-        repeat(12) {
+        repeat(14) {
           delay(25L)
           ic = withContext(Dispatchers.Main.immediate) { currentInputConnection }
           editorInfo = withContext(Dispatchers.Main.immediate) { currentInputEditorInfo }
-          if (ic != null && (!fromOverlay || editorInfo?.packageName != packageName)) return@repeat
+          val shownNow = withContext(Dispatchers.Main.immediate) { isInputViewShown }
+          if (ic != null && shownNow && (!fromOverlay || editorInfo?.packageName != packageName)) {
+            return@repeat
+          }
         }
       }
 
@@ -279,7 +293,7 @@ class CheatImeService : InputMethodService() {
           code = code,
           success = false,
           message =
-            "Game did not accept keyboard hook yet — tap game screen once (or open 'Enter Cheat Code' box in Definitive Edition) and retry",
+            "No game keyboard hook yet — tap game screen once (or open 'Enter Cheat Code' box in Definitive Edition) and retry",
         )
       }
 
@@ -291,8 +305,8 @@ class CheatImeService : InputMethodService() {
         )
       }
 
-      // Let newly bound InputConnection settle before first key event
-      delay(20L)
+      // Let newly activated IME session & InputConnection settle before first key event
+      delay(40L)
 
       val useTextCommit = isRealEditableField(editorInfo)
       val safeDelay = delayMs.coerceIn(15L, 60L)
@@ -341,26 +355,27 @@ class CheatImeService : InputMethodService() {
   ) {
     val downTime = SystemClock.uptimeMillis()
 
-    withContext(Dispatchers.Main.immediate) {
-      val activeIc = currentInputConnection ?: ic
-      val downEvent =
-        KeyEvent(
-          downTime,
-          downTime,
-          KeyEvent.ACTION_DOWN,
-          keyCode,
-          0,
-          0,
-          KeyCharacterMap.VIRTUAL_KEYBOARD,
-          0,
-          KeyEvent.FLAG_SOFT_KEYBOARD or KeyEvent.FLAG_KEEP_TOUCH_MODE,
-          InputDevice.SOURCE_KEYBOARD,
-        )
-      runCatching { activeIc.sendKeyEvent(downEvent) }
-    }
+    val sentDown =
+      withContext(Dispatchers.Main.immediate) {
+        val activeIc = currentInputConnection ?: ic
+        val downEvent =
+          KeyEvent(
+            downTime,
+            downTime,
+            KeyEvent.ACTION_DOWN,
+            keyCode,
+            0,
+            0,
+            KeyCharacterMap.VIRTUAL_KEYBOARD,
+            0,
+            KeyEvent.FLAG_SOFT_KEYBOARD or KeyEvent.FLAG_KEEP_TOUCH_MODE,
+            InputDevice.SOURCE_KEYBOARD,
+          )
+        runCatching { activeIc.sendKeyEvent(downEvent) }.isSuccess
+      }
 
-    // Hold key pressed for 26ms so 30fps (33.3ms) GTA mobile game loops reliably sample key down
-    delay(26L)
+    // Hold key pressed for 42ms so 30fps (33.3ms) GTA mobile game loops reliably sample key down
+    delay(42L)
 
     withContext(Dispatchers.Main.immediate) {
       val activeIc = currentInputConnection ?: ic
@@ -378,7 +393,10 @@ class CheatImeService : InputMethodService() {
           KeyEvent.FLAG_SOFT_KEYBOARD or KeyEvent.FLAG_KEEP_TOUCH_MODE,
           InputDevice.SOURCE_KEYBOARD,
         )
-      runCatching { activeIc.sendKeyEvent(upEvent) }
+      val sentUp = runCatching { activeIc.sendKeyEvent(upEvent) }.isSuccess
+      if (!sentDown && !sentUp) {
+        runCatching { sendDownUpKeyEvents(keyCode) }
+      }
     }
   }
 
@@ -414,6 +432,11 @@ class CheatImeService : InputMethodService() {
       ic.sendKeyEvent(downEvent)
       ic.sendKeyEvent(upEvent)
     }
+  }
+
+  fun showInteractiveKeyboardNow() {
+    keyboardContainer?.let { rebuildKeyboardRows(it) }
+    forceShowImeForGame()
   }
 
   private fun forceShowImeForGame() {

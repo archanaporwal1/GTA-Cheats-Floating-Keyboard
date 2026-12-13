@@ -90,9 +90,11 @@ class FloatingOverlayService : Service() {
   private var drawerStatusLabel: TextView? = null
   private var drawerAutoMinChip: TextView? = null
   private var drawerImeBtn: TextView? = null
+  private var hudBannerView: View? = null
   private var settingsJob: Job? = null
   private var imeStatusJob: Job? = null
   private var bubblePulseJob: Job? = null
+  private var hudBannerJob: Job? = null
   private var edgeAnimator: ValueAnimator? = null
 
   override fun onCreate() {
@@ -177,15 +179,18 @@ class FloatingOverlayService : Service() {
     edgeAnimator?.cancel()
     edgeAnimator = null
     bubblePulseJob?.cancel()
+    hudBannerJob?.cancel()
     settingsJob?.cancel()
     imeStatusJob?.cancel()
     serviceScope.cancel()
     removeViewSafely(bubbleView)
     removeViewSafely(drawerView)
+    removeViewSafely(hudBannerView)
     bubbleView = null
     bubbleContainer = null
     bubbleIconView = null
     drawerView = null
+    hudBannerView = null
     OverlayBridge.setRunning(false)
     super.onDestroy()
   }
@@ -373,6 +378,12 @@ class FloatingOverlayService : Service() {
     edgeAnimator?.cancel()
     isExpanded = true
     bubbleView?.visibility = View.GONE
+    detectRunningGtaGame()?.let { detected ->
+      if (selectedGame != GameTitle.CUSTOM && selectedGame != detected) {
+        selectedGame = detected
+        selectedVariation = "All"
+      }
+    }
 
     val metrics = resources.displayMetrics
     val isLandscape = metrics.widthPixels > metrics.heightPixels
@@ -484,6 +495,40 @@ class FloatingOverlayService : Service() {
     drawerImeBtn = imeBtn
     updateDrawerImeStatus()
 
+    val keysBtn =
+      TextView(this).apply {
+        text = "⌨"
+        setTextColor(Color.parseColor("#CBD5E1"))
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        typeface = Typeface.DEFAULT_BOLD
+        background =
+          GradientDrawable().apply {
+            cornerRadius = dp(8).toFloat()
+            setColor(Color.parseColor("#18212C"))
+            setStroke(dp(1), Color.parseColor("#334155"))
+          }
+        setPadding(dp(7), dp(4), dp(7), dp(4))
+        layoutParams =
+          LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+          ).apply {
+            marginEnd = dp(6)
+          }
+        setOnClickListener {
+          if (!isOurImeDefaultSelected()) {
+            showOverlayHudBanner("Select GTA Cheats-YV Keyboard first", isSuccess = false)
+            return@setOnClickListener
+          }
+          if (!ImeBridge.isServiceBound()) {
+            launchQuickImeWarmup()
+            return@setOnClickListener
+          }
+          collapseDrawer()
+          ImeBridge.showInteractiveKeyboard()
+        }
+      }
+
     val minimizeBtn =
       TextView(this).apply {
         text = "✕"
@@ -503,6 +548,7 @@ class FloatingOverlayService : Service() {
     header.addView(titleBlock)
     header.addView(autoMinChip)
     header.addView(imeBtn)
+    header.addView(keysBtn)
     header.addView(minimizeBtn)
     root.addView(header)
 
@@ -1079,6 +1125,13 @@ class FloatingOverlayService : Service() {
         }
 
         if (ok) {
+          val targetPkg = ImeBridge.currentTargetPackage().orEmpty()
+          val label =
+            if (cheat.isMacro) "${cheat.label} (${cheat.macroCodes.size} cheats)"
+            else cheat.code
+          val targetShort = friendlyTargetName(targetPkg)
+          showOverlayHudBanner("✓ Activated: $label ($targetShort)", isSuccess = true)
+
           if (!settings.autoMinimizeAfterTap && card.isAttachedToWindow) {
             val flashBg =
               GradientDrawable().apply {
@@ -1105,12 +1158,100 @@ class FloatingOverlayService : Service() {
           val msg =
             ImeBridge.lastDispatchResult.value?.message
               ?: "Unable to reach game input — tap game screen once and retry"
-          Toast.makeText(this@FloatingOverlayService, msg, Toast.LENGTH_SHORT).show()
+          showOverlayHudBanner("▲ $msg", isSuccess = false)
         }
       }
     }
 
     return card
+  }
+
+  private fun detectRunningGtaGame(): GameTitle? {
+    val pkg = ImeBridge.currentTargetPackage()?.lowercase().orEmpty()
+    return when {
+      pkg.contains("gta3") -> GameTitle.GTA_III
+      pkg.contains("gtavc") || pkg.contains("vicecity") -> GameTitle.VICE_CITY
+      pkg.contains("gtasa") || pkg.contains("sanandreas") -> GameTitle.SAN_ANDREAS
+      pkg.contains("gtactw") || pkg.contains("chinatown") -> GameTitle.CHINATOWN_WARS
+      else -> null
+    }
+  }
+
+  private fun friendlyTargetName(pkg: String): String {
+    val lower = pkg.lowercase()
+    return when {
+      lower.contains("gta3") -> "GTA III"
+      lower.contains("gtavc") || lower.contains("vicecity") -> "Vice City"
+      lower.contains("gtasa") || lower.contains("sanandreas") -> "San Andreas"
+      lower.contains("gtactw") || lower.contains("chinatown") -> "Chinatown Wars"
+      pkg.isNotEmpty() -> pkg.substringAfterLast('.')
+      else -> "Game"
+    }
+  }
+
+  private fun showOverlayHudBanner(message: String, isSuccess: Boolean) {
+    if (!Settings.canDrawOverlays(this)) {
+      Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+      return
+    }
+    hudBannerJob?.cancel()
+    removeViewSafely(hudBannerView)
+    hudBannerView = null
+
+    val accent = if (isSuccess) Color.parseColor("#00E676") else Color.parseColor("#FFB300")
+    val bg = if (isSuccess) Color.parseColor("#E6072617") else Color.parseColor("#E62B1C00")
+    val pill =
+      TextView(this).apply {
+        text = message
+        setTextColor(Color.WHITE)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        typeface = Typeface.DEFAULT_BOLD
+        maxLines = 2
+        ellipsize = TextUtils.TruncateAt.END
+        gravity = Gravity.CENTER
+        setPadding(dp(14), dp(8), dp(14), dp(8))
+        background =
+          GradientDrawable().apply {
+            cornerRadius = dp(18).toFloat()
+            setColor(bg)
+            setStroke(dp(1) + 1, accent)
+          }
+        elevation = dp(8).toFloat()
+        alpha = 0f
+      }
+
+    val params =
+      WindowManager.LayoutParams(
+        WindowManager.LayoutParams.WRAP_CONTENT,
+        WindowManager.LayoutParams.WRAP_CONTENT,
+        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+          WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+          WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+        PixelFormat.TRANSLUCENT,
+      ).apply {
+        gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        y = dp(18)
+      }
+
+    val added = runCatching { windowManager.addView(pill, params) }.isSuccess
+    if (!added) {
+      Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+      return
+    }
+
+    hudBannerView = pill
+    pill.animate().alpha(1f).setDuration(120L).start()
+    hudBannerJob =
+      serviceScope.launch {
+        delay(2200L)
+        pill.animate().alpha(0f).setDuration(180L).start()
+        delay(200L)
+        if (hudBannerView === pill) {
+          removeViewSafely(pill)
+          hudBannerView = null
+        }
+      }
   }
 
   private fun launchQuickImeWarmup() {

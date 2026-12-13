@@ -83,7 +83,7 @@ data class CheatEntry(
 }
 
 data class UserSettings(
-  val keystrokeDelayMs: Long = 25L,
+  val keystrokeDelayMs: Long = 35L,
   val bubbleOpacity: Float = 0.90f,
   val autoMinimizeAfterTap: Boolean = true,
   val isDarkTheme: Boolean = true,
@@ -197,7 +197,7 @@ class CheatRepository(context: Context) {
     val next = transform(_settingsFlow.value)
     val clamped =
       next.copy(
-        keystrokeDelayMs = next.keystrokeDelayMs.coerceIn(12L, 60L),
+        keystrokeDelayMs = next.keystrokeDelayMs.coerceIn(15L, 60L),
         bubbleOpacity = next.bubbleOpacity.coerceIn(0.30f, 1.0f),
       )
     _settingsFlow.value = clamped
@@ -324,7 +324,7 @@ class CheatRepository(context: Context) {
 
   private fun loadSettings(): UserSettings {
     return UserSettings(
-      keystrokeDelayMs = prefs.getLong(KEY_DELAY_MS, 25L).coerceIn(12L, 60L),
+      keystrokeDelayMs = prefs.getLong(KEY_DELAY_MS, 35L).coerceIn(15L, 60L),
       bubbleOpacity = prefs.getFloat(KEY_OPACITY, 0.90f).coerceIn(0.30f, 1.0f),
       autoMinimizeAfterTap = prefs.getBoolean(KEY_AUTO_MINIMIZE, true),
       isDarkTheme = prefs.getBoolean(KEY_DARK_THEME, true),
